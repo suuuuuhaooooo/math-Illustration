@@ -187,24 +187,13 @@ function qimg(p,c){return p?'<img class="qimg'+(c?" "+c:"")+'" alt="附圖" src=
 
 function L(i){return String.fromCharCode(65+i)}
 function labOf(o,v){if(o&&o.length===2&&o[0]==="對"&&o[1]==="錯")return v==="對"?"○ 對":v==="錯"?"✕ 錯":v;var k=o?o.indexOf(String(v)):-1;return k>=0?"("+L(k)+") "+v:v}
-/* 單元多選器：不選＝由系統依年級自動配；可依年級展開勾選 */
-function picker(ids,mine){
- var el=h('<details class="upick"><summary>自選單元（<b class="cnt">0</b> 個）</summary><div class="ctl"><button class="pen" data-a="all">全選</button><button class="pen" data-a="none">全不選</button><button class="pen" data-a="mine">只選我的年級</button></div><div class="ug"></div></details>'),g=el.querySelector(".ug"),boxes=[];
- /* 查表，不要每個 id 都掃一遍目錄。
-    注意：只查「目前這一版」的目錄是不夠的——還沒指定課本版本的帳號，目錄是通用版（3u-1.1），
-    但題庫送回來的單元是帶版本的（3uk-1.1），對不起來的話整個選單會變成空的。
-    所以查不到就用 NB.ed.byId 跨版本再找一次。 */
- var by={},FX={};eFlat().forEach(function(o){FX[o.id]=o});
- var look=function(id){return FX[id]||(window.NB&&NB.ed&&NB.ed.byId?NB.ed.byId(id):null)};
- eSort(ids).forEach(function(id){var o=look(id);if(!o)return;(by[gOf(id)]=by[gOf(id)]||[]).push(o)});
- if(!Object.keys(by).length)g.appendChild(h('<p class="meta">'+(SCI?"國中理化":"這一科")+"的題庫還在準備中，題目上線後這裡就會出現可以選的單元。</p>"));
- Object.keys(by).sort().forEach(function(gr){var d=h('<div class="ugr"><b>'+gLab(+gr)+"</b></div>");by[gr].forEach(function(o){var l=h('<label class="uck"><input type="checkbox"> <span></span></label>');l.querySelector("input").value=o.id;l.querySelector("span").textContent=o.sem+" "+o.num+" "+o.title;boxes.push(l.querySelector("input"));d.appendChild(l)});g.appendChild(d)});
- function cnt(){el.querySelector(".cnt").textContent=boxes.filter(function(b){return b.checked&&!b.parentNode.hidden}).length}
- el.addEventListener("change",cnt);
- el.querySelector(".ctl").onclick=function(e){var b=e.target.closest("button");if(!b)return;boxes.forEach(function(x){x.checked=b.dataset.a==="all"||(b.dataset.a==="mine"&&gOf(x.value)==String(mine))});cnt()};
- function vis(b){return!b.parentNode.hidden}
- function filter(gr,sem){boxes.forEach(function(b){b.parentNode.hidden=!!((gr&&gr.length&&gr.indexOf(gOf(b.value))<0)||(!SCI&&sem&&b.value[1]!=sem))});Array.prototype.forEach.call(g.querySelectorAll(".ugr"),function(d){d.hidden=!d.querySelector(".uck:not([hidden])")});cnt()}
- return{el:el,filter:filter,visible:function(){return boxes.filter(vis).map(function(b){return b.value})},get:function(){return boxes.filter(function(b){return b.checked&&vis(b)}).map(function(b){return b.value})}}}
+/* 單元多選器：不選＝由系統依年級自動配。
+   樹狀勾選（版本 → 冊 → 章 → 節，後面括號是題數）在 unittree.js，老師後台的派卷也用同一個。
+   以前這裡是把所有節平鋪在年級底下：帳號有兩個以上版本時，各版本的節混在一起又沒標版本，
+   看起來就是章節重複、順序亂掉，而且不會跟著上方切換的版本走。 */
+function picker(ids,mine){return NB.utree({ids:ids,counts:(M.cfg&&M.cfg.uc)||{},mine:mine})}
+/* 目前在看的版本（多版本的帳號在上方切換）：傳給伺服器，「不選單元」時就只從這一版出題 */
+function edQ(){return window.NB&&NB.ed&&NB.ed.on()?NB.ed.cur():""}
 function user(){return M.U}
 function ymdT(){return M.T||M.today()}
 
@@ -380,7 +369,7 @@ function run(o){
   if(o.again){var a=h('<button class="pen go">再來一次</button>');a.onclick=o.again;bt.appendChild(a)}
   bt.appendChild(h('<a class="pen" href="#wrong">錯題本</a>'));bt.appendChild(h('<a class="pen" href="#home">回首頁</a>'));s.appendChild(bt);body.innerHTML="";body.appendChild(s)}
  show()}
-function begin(payload,fn){view.innerHTML="";view.appendChild(h('<p class="meta">準備題目…</p>'));M.api("POST","/api/start",payload).then(fn,function(e){view.innerHTML="";var s=sheet("出題失敗","");s.appendChild(h('<div class="fb no">'+esc(errMsg(e))+"</div>"));s.appendChild(h('<a class="pen go" href="#home">回首頁</a>'));view.appendChild(s)})}
+function begin(payload,fn){if(edQ()&&!payload.ed)payload.ed=edQ();view.innerHTML="";view.appendChild(h('<p class="meta">準備題目…</p>'));M.api("POST","/api/start",payload).then(fn,function(e){view.innerHTML="";var s=sheet("出題失敗","");s.appendChild(h('<div class="fb no">'+esc(errMsg(e))+"</div>"));s.appendChild(h('<a class="pen go" href="#home">回首頁</a>'));view.appendChild(s)})}
 
 /* ---- 各分頁 ---- */
 var V={};
@@ -560,7 +549,7 @@ function printStudent(){
   if(busy)return;var v=ctl.querySelector("#ps").value,n=+ctl.querySelector("#pn").value,us=pk.get();
   if(v==="pick"&&!us.length){popup("還沒選單元","你選了「自選單元」，請先在下面勾選至少一個單元。");return}
   busy=true;out.innerHTML='<p class="meta noprint">出題中…</p>';note.textContent="";acts.hidden=true;
-  PP.device().then(function(dv){return M.api("GET","/api/print?src="+(v==="pick"?"mix&units="+encodeURIComponent(us.join(",")):encodeURIComponent(v))+"&n="+n+"&dev="+encodeURIComponent(JSON.stringify(dv)))}).then(function(r){
+  PP.device().then(function(dv){return M.api("GET","/api/print?src="+(v==="pick"?"mix&units="+encodeURIComponent(us.join(",")):encodeURIComponent(v))+"&n="+n+(edQ()?"&ed="+edQ():"")+"&dev="+encodeURIComponent(JSON.stringify(dv)))}).then(function(r){
    busy=false;last={qs:r.qs,nm:v==="wrong"?"錯題重練":v==="mix"?"綜合練習":"自選 "+us.length+" 個單元",wm:r.wm};
    if(r.filled)note.textContent="你選的單元不重複的題目不夠，已用"+(SCI?"同冊":"同年級")+"其他單元補了 "+r.filled+" 題。";if(r.short)note.textContent+=" 可出的題目只有 "+r.qs.length+" 題。";
    acts.hidden=false;redraw()},function(e){busy=false;out.innerHTML="";popup("出題失敗",errMsg(e))})}}
@@ -593,7 +582,7 @@ function printWiz(arg){
  function unitsNow(){var e=$("#pw-src");return e&&e.value==="pick"?pk.get():pk.visible()}
  function curPlan(){return W.mode==="quick"?null:ed.get()}
  function qurl(dry,g){var p=panel.get(),pick=val("pw-src")==="pick",us=pk.get();
-  return"/api/print?src=mix"+(pick?"&units="+encodeURIComponent(us.join(",")):"&sem="+val("pw-sem"))+"&g="+grades().join(",")+(W.scope==="online"?"&scope=online":"")+fq(p)+(g&&g.plan?"&plan="+encodeURIComponent(JSON.stringify(g.plan)):"&n="+val("pw-n"))+(dry?"&dry=1":"")}
+  return"/api/print?src=mix"+(pick?"&units="+encodeURIComponent(us.join(",")):"&sem="+val("pw-sem"))+"&g="+grades().join(",")+(W.scope==="online"?"&scope=online":"")+(edQ()?"&ed="+edQ():"")+fq(p)+(g&&g.plan?"&plan="+encodeURIComponent(JSON.stringify(g.plan)):"&n="+val("pw-n"))+(dry?"&dry=1":"")}
  function sig(){var g=curPlan();return g&&g.err?"ERR:"+g.err:qurl(true,g)}
  /* 各步驟的檢查：有問題回傳要說的話 */
  function chk(n){

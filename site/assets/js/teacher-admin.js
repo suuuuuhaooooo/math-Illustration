@@ -656,18 +656,22 @@ function assign(ctx){
    if(!on.length){g.textContent="先勾選班級。";return}
    st.filter(function(x){return on.indexOf(x.class)>=0}).forEach(function(x){g.appendChild(h('<label class="ppc"><input type="checkbox" data-e="'+esc(x.email)+'"> '+esc(x.class)+"-"+x.no+" "+esc(x.name)+"</label>"))})}
   cw.addEventListener("change",drawStu);drawStu();
-  var n=sel([[5,"5 題"],[10,"10 題"],[15,"15 題"],[20,"20 題"],[30,"30 題"]],10),mi=inp("","留空＝每題 2 分鐘","number"),du=inp("","","date"),un=inp("","單元代號，多個用逗號；留空＝依年級綜合");un.setAttribute("list","aul");
-  var dl=document.createElement("datalist");dl.id="aul";edFlat().forEach(function(o){var e=document.createElement("option");e.value=o.id;e.label=(edNm(edOf(o.id))?edNm(edOf(o.id))+" ":"")+o.sem+" "+o.num+" "+o.title;dl.appendChild(e)});
+  var n=sel([[5,"5 題"],[10,"10 題"],[15,"15 題"],[20,"20 題"],[30,"30 題"]],10),mi=inp("","留空＝每題 2 分鐘","number"),du=inp("","","date");
+  /* 單元範圍：樹狀勾選（版本 → 冊 → 章 → 節），跟學員專區的模擬卷、出卷是同一個元件；不勾＝依年級綜合。
+     可選的單元＝這個帳號看得到的單元，加上可列印的單元（老師可以派別版的題目）。 */
+  var uids={},ug=0;(M.units||[]).concat(M.gens||[]).forEach(function(u){uids[u]=1});
+  if(M.subj!=="sci"){var gs={};st.forEach(function(x){if(+x.grade)gs[+x.grade]=(gs[+x.grade]||0)+1});ug=+Object.keys(gs).sort(function(a,b){return gs[b]-gs[a]})[0]||+M.U.grade||0}
+  var un=NB.utree({ids:Object.keys(uids),counts:(M.cfg&&M.cfg.uc)||{},mine:ug||""});un.el.querySelector("summary").firstChild.textContent="勾選單元（";
   function chk(name,vals){return h('<div class="ctl wrapctl">'+vals.map(function(v){return'<label class="ppc"><input type="checkbox" name="'+name+'" value="'+v+'"> '+v+"</label>"}).join("")+"</div>")}
   var fd=chk("afd",["易","中","難"]),fg=chk("afg",["知識","理解","應用","分析","評鑑","創造"]),fk=inp("","知識類型包含的字，例如：面積、公因數"),fp=inp("","學習表現／學習內容代碼，例如：n-III-3、S-5");
-  s.appendChild(dl);s.appendChild(field("標題",ti));s.appendChild(field("班級",cw));s.appendChild(pw);s.appendChild(field("題數",n));s.appendChild(field("時限（分鐘）",mi));s.appendChild(field("截止日（當天晚上 11:59 截止，可留空）",du));
-  s.appendChild(field("單元範圍",un));s.appendChild(h('<p class="meta">題目篩選（可以不選）：有勾選或填寫任何一項，就只會從題庫裡「已有屬性」的固定題挑，不使用自動產生的題目。</p>'));
+  s.appendChild(field("標題",ti));s.appendChild(field("班級",cw));s.appendChild(pw);s.appendChild(field("題數",n));s.appendChild(field("時限（分鐘）",mi));s.appendChild(field("截止日（當天晚上 11:59 截止，可留空）",du));
+  var uf=h('<div class="fld"><span>單元範圍（不勾＝依年級綜合）</span></div>');uf.appendChild(un.el);s.appendChild(uf); /* 不能用 field()：它是 <label>，裡面有一堆方框會互相誤觸 */s.appendChild(h('<p class="meta">題目篩選（可以不選）：有勾選或填寫任何一項，就只會從題庫裡「已有屬性」的固定題挑，不使用自動產生的題目。</p>'));
   s.appendChild(field("難易度",fd));s.appendChild(field("認知層次",fg));s.appendChild(field("知識類型",fk));s.appendChild(field("學習表現／內容",fp));
   var tl=null;if(M.subj==="sci"){tl=h('<label class="ppc"><input type="checkbox"> 作答時允許使用理化小工具（週期表、公式卡、單位換算）</label>');s.appendChild(tl)}
   var fb=h('<div class="fb"></div>'),go=h('<button class="pen go">派卷</button>');s.appendChild(h('<div class="ctl"></div>')).appendChild(go);s.appendChild(fb);
   function vals(name){return Array.prototype.map.call(document.querySelectorAll('input[name="'+name+'"]:checked'),function(x){return x.value})}
   go.onclick=function(){var o={title:ti.value.trim(),classes:cks.filter(function(x){return x.checked}).map(function(x){return x.value}),emails:Array.prototype.map.call(pw.querySelectorAll("input[data-e]:checked"),function(x){return x.dataset.e}),n:+n.value,mins:mi.value,due:du.value,
-    units:un.value.split(/[,，\s]+/).filter(Boolean),filt:{d:vals("afd"),cg:vals("afg"),kw:fk.value.trim(),pf:fp.value.trim(),tl:!!(tl&&tl.querySelector("input").checked)}};
+    units:un.get(),filt:{d:vals("afd"),cg:vals("afg"),kw:fk.value.trim(),pf:fp.value.trim(),tl:!!(tl&&tl.querySelector("input").checked)}};
    if(!o.title)return msg(fb,"請填標題。",0);if(!o.classes.length)return msg(fb,"請至少勾一個班級。",0);
    go.disabled=true;M.api("POST","/api/admin/assign",o).then(function(x){go.disabled=false;msg(fb,"已派卷，學生開啟網站就看得到。"+(x.warn?"<br>"+esc(x.warn):""),1);setTimeout(ctx.go,x.warn?3500:900)},function(e){go.disabled=false;msg(fb,e.code==="forbidden"?"只能派給自己的班級。":e.code==="bad_students"?"選的學生不在勾選的班級裡。":e.code==="bad_due"?"截止日格式不對。":errs(e),0)})};
   var ls=ctx.sheet("已派的卷子","最近 200 份；點「看狀況」查看每位學生的完成情形"),det=h('<div class="sbox" hidden></div>');
