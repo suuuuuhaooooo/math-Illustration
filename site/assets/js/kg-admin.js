@@ -68,7 +68,7 @@
     var p = $("pane");
     p.innerHTML = '<div class="row"><select id="fv"><option value="0">全部冊次</option>' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (v) { return '<option value="' + v + '"' + (ST.vol === v ? " selected" : "") + ">" + VOLN(v) + "</option>"; }).join("") +
       '</select><select id="fp"><option value="">全部原卷</option></select><select id="fs">' + Object.keys(STAT).map(function (k) { return '<option value="' + k + '"' + (ST.status === k ? " selected" : "") + ">" + STAT[k] + "</option>"; }).join("") +
-      '</select><input id="fid" placeholder="題號或 tmp 編號" size="16"><button class="btn" id="fgo">查詢</button></div><div id="pgs"></div><div id="list"></div>';
+      '</select><input id="fid" placeholder="題號或 tmp 編號" size="16"><button class="pen" id="fgo">查詢</button></div><div id="pgs"></div><div id="list"></div>';
     $("fv").onchange = function () { ST.vol = +this.value; ST.paper = ""; ST.off = 0; papers().then(list); };
     $("fp").onchange = function () { ST.paper = this.value; ST.off = 0; list(); };
     $("fs").onchange = function () { ST.status = this.value; ST.off = 0; list(); };
@@ -89,8 +89,8 @@
       L.innerHTML = '<p class="soft">共 ' + r.total + " 題，顯示第 " + (ST.off + 1) + "～" + (ST.off + r.rows.length) + " 題" + (ST.paper ? "" : "（選一份原卷可以在上方看原卷、重新裁圖）") + "</p>";
       r.rows.forEach(function (row) { L.appendChild(card(row)); });
       var nav = document.createElement("div"); nav.className = "row";
-      if (ST.off > 0) nav.insertAdjacentHTML("beforeend", '<button class="btn" id="prev">上一頁</button>');
-      if (ST.off + r.rows.length < r.total) nav.insertAdjacentHTML("beforeend", '<button class="btn" id="next">下一頁</button>');
+      if (ST.off > 0) nav.insertAdjacentHTML("beforeend", '<button class="pen" id="prev">上一頁</button>');
+      if (ST.off + r.rows.length < r.total) nav.insertAdjacentHTML("beforeend", '<button class="pen" id="next">下一頁</button>');
       L.appendChild(nav);
       if ($("prev")) $("prev").onclick = function () { ST.off = Math.max(0, ST.off - 30); list(); };
       if ($("next")) $("next").onclick = function () { ST.off += 30; list(); };
@@ -117,11 +117,11 @@
         "<label>詳解<textarea data-f=\"solution\">" + esc(row.solution || "") + "</textarea></label>" +
         '<label>版本單元（代號用逗號分開，例：1un-8.2, 1uh-7.1, 1uk-8.2）<input data-f="units" value="' + esc(String(row.units || "").replace(/^,|,$/g, "").split(",").join(", ")) + '" style="width:100%"></label>' +
         '<div class="grid">' + FIELDS.map(function (f) { return "<label>" + f[1] + '<input data-f="' + f[0] + '" value="' + esc(row[f[0]] || "") + '"></label>'; }).join("") + "</div>" +
-        '<div class="row soft">圖片：' + (figs.length ? figs.map(function (k, i) { return "第 " + (i + 1) + " 張 <button class=\"btn\" data-crop=\"" + i + "\">重新裁切</button>"; }).join(" ") : "沒有") + ' <button class="btn" data-crop="' + figs.length + '">新增一張圖</button></div>' +
-        '<div class="row"><button class="btn pri" data-a="save">儲存</button></div></details>' +
-        '<div class="row">' + (row.status !== "ok" ? '<button class="btn ok" data-a="approve">' + (row.id.indexOf("tmp:") === 0 ? "通過（發題號）" : "重新上架") + "</button>" : "") +
-        (row.status !== "dup" ? '<button class="btn" data-a="dup">標為重複</button>' : "") + (row.status !== "off" ? '<button class="btn warn" data-a="off">下架／不收</button>' : "") +
-        (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="btn" data-a="draft">改回待審</button>' : "") + "</div>";
+        '<div class="row soft">圖片：' + (figs.length ? figs.map(function (k, i) { return "第 " + (i + 1) + " 張 <button class=\"pen\" data-crop=\"" + i + "\">重新裁切</button>"; }).join(" ") : "沒有") + ' <button class="pen" data-crop="' + figs.length + '">新增一張圖</button></div>' +
+        '<div class="row"><button class="pen go" data-a="save">儲存</button></div></details>' +
+        '<div class="row">' + (row.status !== "ok" ? '<button class="pen go" data-a="approve">' + (row.id.indexOf("tmp:") === 0 ? "通過（發題號）" : "重新上架") + "</button>" : "") +
+        (row.status !== "dup" ? '<button class="pen" data-a="dup">標為重複</button>' : "") + (row.status !== "off" ? '<button class="pen warn" data-a="off">下架／不收</button>' : "") +
+        (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="pen" data-a="draft">改回待審</button>' : "") + "</div>";
       loadImgs(el);
       el.querySelectorAll("[data-a]").forEach(function (b) { b.onclick = function () { act(b.dataset.a, b); }; });
       el.querySelectorAll("[data-crop]").forEach(function (b) { b.onclick = function () { startCrop(row, +b.dataset.crop, function () { render(); }); }; });
@@ -156,7 +156,7 @@
     if (!row.paper || !ST.papers[row.paper]) { alert("請先在上方選擇這題的原卷，才能從原卷裁圖。"); return; }
     if (ST.paper !== row.paper) { ST.paper = row.paper; $("fp").value = row.paper; pages(row.paper); }
     ST.crop = { row: row, fi: fi, done: done };
-    $("cropHint").innerHTML = '<div class="crop-hint">在下面的原卷上拖曳框出「' + esc(row.id) + "」第 " + (fi + 1) + ' 張圖　<button class="btn" id="cropX" style="background:#fff">取消</button></div>';
+    $("cropHint").innerHTML = '<div class="crop-hint">在下面的原卷上拖曳框出「' + esc(row.id) + "」第 " + (fi + 1) + ' 張圖　<button class="pen" id="cropX" >取消</button></div>';
     $("cropX").onclick = function () { ST.crop = null; $("cropHint").innerHTML = ""; };
     $("pgs").scrollIntoView({ behavior: "smooth" });
   }
@@ -186,7 +186,7 @@
   /* ---------- 匯入 ---------- */
   function importPane() {
     $("pane").innerHTML = "<h3>匯入題目包</h3><p>選擇整理好的題目包（.json，可以一次選好幾個）。圖片會先上傳，再匯入題目；重複匯入不會蓋掉已經審過或改過的題目。</p>" +
-      '<div class="row"><input type="file" id="pk" accept=".json,application/json" multiple><button class="btn pri" id="pkgo">開始匯入</button></div><div class="log" id="plog"></div>';
+      '<div class="row"><input type="file" id="pk" accept=".json,application/json" multiple><button class="pen go" id="pkgo">開始匯入</button></div><div class="log" id="plog"></div>';
     $("pkgo").onclick = function () {
       var files = [].slice.call($("pk").files), log = $("plog"), say = function (s) { log.textContent += s + "\n"; log.scrollTop = 1e9; };
       if (!files.length) return;
@@ -216,7 +216,7 @@
       var B = r[0], R = (r[1].rows || []).slice(0, 40);
       p.innerHTML = "<h3>發加碼次數</h3><div class=\"row\"><input id=\"be\" placeholder=\"Email\" size=\"28\"><input id=\"bd\" type=\"number\" value=\"1\" style=\"width:4rem\"><input id=\"bw\" placeholder=\"原因（例：回報錯誤）\"><button class=\"btn pri\" id=\"bgo\">送出</button></div>" +
         "<h3>最近的問題回報</h3><table><tr><th>時間</th><th>帳號</th><th>內容</th><th></th></tr>" + R.map(function (x) {
-          return "<tr><td>" + new Date(x.ts).toLocaleString("zh-TW", { hour12: false }) + "</td><td>" + esc(x.email || "") + "</td><td>" + esc(String(x.msg || "").slice(0, 80)) + '</td><td><button class="btn" data-e="' + esc(x.email || "") + '">＋1 組卷</button></td></tr>';
+          return "<tr><td>" + new Date(x.ts).toLocaleString("zh-TW", { hour12: false }) + "</td><td>" + esc(x.email || "") + "</td><td>" + esc(String(x.msg || "").slice(0, 80)) + '</td><td><button class="pen" data-e="' + esc(x.email || "") + '">＋1 組卷</button></td></tr>';
         }).join("") + "</table>" +
         "<h3>目前有加碼次數的帳號</h3><table><tr><th>帳號</th><th>剩餘</th></tr>" + B.rows.map(function (x) { return "<tr><td>" + esc(x.email) + "</td><td>" + x.n + "</td></tr>"; }).join("") + "</table>" +
         "<h3>紀錄</h3><table>" + B.log.map(function (x) { return "<tr><td>" + new Date(x.ts).toLocaleString("zh-TW", { hour12: false }) + "</td><td>" + esc(x.email) + "</td><td>" + (x.delta > 0 ? "+" : "") + x.delta + "</td><td>" + esc(x.why || "") + "</td></tr>"; }).join("") + "</table>";
@@ -226,11 +226,18 @@
     }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
   }
 
+  /* ---------- 上方列（和全站一樣：回到目錄、主題、選單） ---------- */
+  (function () {
+    var NB = window.NB, bar = NB.h('<nav class="bar"><a class="back" href="kaogu.html">← 考古組卷</a></nav>'), r = NB.h('<div class="bar-r"></div>');
+    r.appendChild(NB.themeBar()); if (NB.menu) r.appendChild(NB.menu({ cur: "kaogu" })); bar.appendChild(r);
+    var app = document.getElementById("app"); app.insertBefore(NB.h('<div class="ruler"></div>'), app.firstChild); app.insertBefore(bar, app.firstChild);
+  })();
+
   /* ---------- 啟動 ---------- */
   window.KG_READY.then(function (a) {
     A = a; var w = $("who");
     if (!A) { w.textContent = "登入功能載入失敗"; return; }
-    if (!A.user()) { w.innerHTML = '<button class="btn pri" id="li">用 Google 登入</button>'; $("li").onclick = function () { A.signIn().then(function () { location.reload(); }); }; return; }
+    if (!A.user()) { w.innerHTML = '<button class="pen go" id="li">用 Google 登入</button>'; $("li").onclick = function () { A.signIn().then(function () { location.reload(); }); }; return; }
     api("GET", "/api/kg/me").then(function (me) {
       if (!me.admin) { w.innerHTML = '<span class="chip bad">這個帳號（' + esc(me.email) + "）不是管理員。</span>"; return; }
       w.innerHTML = '<span class="chip">' + esc(me.email) + "・管理員</span>";

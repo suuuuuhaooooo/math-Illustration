@@ -7,17 +7,14 @@
 <title>考古題後台｜數光島筆記本</title>
 <meta name="theme-color" content="#0b1220">
 <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=LXGW+WenKai+TC:wght@400;700&family=Iansui&family=Huninn&display=swap">
 <link rel="stylesheet" href="assets/css/notebook.css">
 <link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
-<script src="assets/js/theme-lite.js"></script>
 <style>
 .ka{max-width:1100px}
 .ka .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:.6rem 0}
-.ka .tabs button,.ka .btn{font:inherit;cursor:pointer;border-radius:.55rem;padding:.45rem .9rem;border:1px solid var(--line,#c9d2dd);background:transparent;color:inherit}
-.ka .tabs button.on,.ka .btn.pri{background:#1f6f8b;color:#fff;border-color:#1f6f8b}
-.ka .btn.ok{background:#1b7a34;color:#fff;border-color:#1b7a34}.ka .btn.warn{color:#b3261e;border-color:#e0a8a3}
-.ka .btn:disabled{opacity:.5}
+.ka .pen.warn{color:#b3261e;border-color:#b3261e}
+.ka .pen:disabled{opacity:.5}
 .ka select,.ka input,.ka textarea{font:inherit;padding:.35rem .5rem;border-radius:.45rem;border:1px solid var(--line,#c9d2dd);background:var(--card,#fff);color:inherit;max-width:100%}
 .ka textarea{width:100%;min-height:4.5rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88rem}
 .ka .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.45rem 0}
@@ -40,28 +37,34 @@
 .ka .sel{position:absolute;border:2px solid #e8590c;background:rgba(232,89,12,.12);pointer-events:none}
 .ka table{border-collapse:collapse;width:100%}.ka th,.ka td{border-bottom:1px solid var(--line,#e3e8ef);padding:.3rem;text-align:left;font-size:.9rem}
 .ka .log{font-family:ui-monospace,monospace;font-size:.82rem;white-space:pre-wrap;max-height:40vh;overflow:auto;background:rgba(0,0,0,.04);padding:.5rem;border-radius:.4rem}
-.ka .crop-hint{position:sticky;top:0;z-index:5;background:#e8590c;color:#fff;padding:.4rem .7rem;border-radius:.5rem}
+.ka .crop-hint{position:sticky;top:0;z-index:5;background:#e8590c;color:#fff;padding:.4rem .7rem;border-radius:.5rem;display:flex;gap:.6rem;align-items:center}
+.ka .card{background:var(--paper);border-color:var(--line)}
+.ka select,.ka input,.ka textarea{background:var(--paper);color:var(--ink);border-color:var(--line)}
 </style>
 </head>
-<body data-root="./" data-page="legal">
-<main class="wrap legal ka" id="app">
-<nav class="bar"><a class="back" href="kaogu.html">← 考古組卷</a></nav>
+<body data-root="./" data-page="kaogu-admin" oncontextmenu="return false;">
+<main class="wrap ka" id="app">
 <section class="sheet">
-<h2><span class="tag">管理員</span>考古題後台</h2>
+<h2>考古題後台</h2>
 <div id="who" class="row">載入中…</div>
 <div class="tabs" id="tabs" hidden>
-<button data-t="stats" class="on">總覽</button><button data-t="review">審核</button><button data-t="import">匯入</button><button data-t="bonus">加碼次數</button>
+<button class="pen on" data-t="stats">總覽</button><button class="pen" data-t="review">審核</button><button class="pen" data-t="import">匯入</button><button class="pen" data-t="bonus">加碼次數</button>
 </div>
 </section>
 <section class="sheet" id="pane"></section>
 </main>
 <script>window.KG_READY=new Promise(function(r){window.__nbAuthResolve=r;setTimeout(function(){r(null)},12000)});</script>
+<script src="assets/js/catalog.js"></script>
+<script src="assets/js/core.js"></script>
 <script src="assets/data/config.js"></script>
+<script src="assets/js/guard.js"></script>
+<script src="assets/js/navmenu.js"></script>
 <script type="module" src="assets/js/auth.js"></script>
 <script src="assets/vendor/katex/katex.min.js"></script>
-<script src="assets/js/catalog.js"></script>
 <script src="assets/data/editions.js"></script>
 <script src="assets/js/kg-units.js"></script>
 <script src="assets/js/kg-admin.js"></script>
+<footer class="foot"></footer>
+<script src="assets/js/footer.js"></script>
 </body>
 </html>
