@@ -1,0 +1,5 @@
+Copyright 2025 The Bpmf Project Authors (https://github.com/ButTaiwan/bpmfvs)
+
+Bpmf Zihi Kai Std（字咍注音楷）
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org

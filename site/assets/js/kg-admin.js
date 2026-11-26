@@ -8,6 +8,8 @@
   var VOLN = function (v) { return "第" + v + "冊（" + "一二三四五六"[Math.floor((v - 1) / 2)] + ((v % 2) ? "上" : "下") + "）"; };
   var FIELDS = [["diff", "難易度（易／中／難）"], ["know", "知識向度"], ["cog_dim", "認知向度"], ["cog_lv", "認知層次"], ["ktype", "知識類型"], ["perf", "學習表現"], ["content", "學習內容"], ["core", "核心素養"], ["src", "出處"], ["note", "備註（不會印出）"]];
   var LET = "ㄅㄆㄇㄈㄉㄊ";
+  var POLY = {}; fetch("assets/kg/bpmf-poly.json").then(function (r) { return r.json(); }).then(function (j) { POLY = j; }, function () {});
+  var VS = function (k) { return String.fromCodePoint(0xE01E0 + k); };
   var BLOB = {}, ST = { tab: "stats", vol: 0, paper: "", status: "draft", off: 0, rows: [], papers: {}, crop: null };
 
   /* ---------- API ---------- */
@@ -130,6 +132,7 @@
         (row.units ? '<div class="soft" style="font-size:.85rem">' + String(row.units).replace(/^,|,$/g, "").split(",").map(function (u) { return esc(window.KGU ? KGU.name(u) : u); }).join("<br>") + "</div>" : '<div class="chip bad">還沒標版本單元</div>') +
         '<div class="pv">' + tex2html(row.stem, figs) + (opts.length ? "<ol type=\"1\">" + opts.map(function (o, i) { return "<li>" + LET[i] + ". " + tex2html(o) + "</li>"; }).join("") + "</ol>" : "") +
         '<div class="ans">《答案》' + tex2html(row.answer) + '</div><div class="sol">《詳解》' + tex2html(row.solution) + "</div></div>" +
+        (row.zy ? zyPanel() : "") +
         '<details><summary>修改題目與分類</summary>' +
         '<div class="row"><label>題型 <select data-f="type">' + Object.keys(TYPES).map(function (k) { return '<option value="' + k + '"' + (row.type === k ? " selected" : "") + ">" + TYPES[k] + "</option>"; }).join("") + "</select></label>" +
         '<label><input type="checkbox" data-f="zy"' + (row.zy ? " checked" : "") + "> 加注音</label></div>" +
@@ -147,7 +150,29 @@
       loadImgs(el);
       el.querySelectorAll("[data-a]").forEach(function (b) { b.onclick = function () { act(b.dataset.a, b); }; });
       if (el._row) bindPickLater();
+      bindZy();
       el.querySelectorAll("[data-crop]").forEach(function (b) { b.onclick = function () { startCrop(row, +b.dataset.crop, function () { render(); }); }; });
+    }
+    /* 注音破音字：題目裡有多種讀音的字，列出每個讀音（用注音字型顯示）讓你點選 */
+    function zyFix() { return parse(row.zy_fix, {}) || {}; }
+    function plain(t) { return String(t || "").replace(/\$[^$]*\$/g, " ").replace(/\\[a-zA-Z]+(\{[^}]*\})*/g, " ").replace(/[{}\\]/g, ""); }
+    function zyPanel() {
+      var txt = plain(row.stem) + plain(opts.join(" ")) + plain(row.answer) + plain(row.solution), seen = {}, fix = zyFix(), out = "";
+      Array.from(txt).forEach(function (c) {
+        if (seen[c] || !POLY[c]) return; seen[c] = 1;
+        var btns = ""; for (var k = 0; k < POLY[c]; k++) btns += '<button type="button" class="pen zyv' + ((fix[c] || 0) === k ? " on" : "") + '" data-c="' + c + '" data-k="' + k + '"><span class="bpmf">' + c + (k ? VS(k) : "") + "</span></button>";   /* k=0：字型預設讀音；k≥1：第 k 個異讀（U+E01E0+k） */
+        out += '<div class="zyr"><span class="soft">「' + c + "」</span>" + btns + "</div>";
+      });
+      var prev = Array.from(plain(row.stem)).map(function (c) { return fix[c] ? c + VS(fix[c]) : c; }).join("");
+      return '<div class="zyp"><div class="soft">注音預覽（點選破音字的正確讀音，會自動存檔、重編 PDF）</div><div class="bpmf prev">' + esc(prev) + "</div>" + (out || '<div class="soft">這題沒有破音字。</div>') + "</div>";
+    }
+    function bindZy() {
+      el.querySelectorAll(".zyv").forEach(function (b) {
+        b.onclick = function () {
+          var fix = zyFix(); fix[b.dataset.c] = +b.dataset.k; if (!fix[b.dataset.c]) delete fix[b.dataset.c];
+          api("POST", "/api/admin/kg/save", { id: row.id, zy_fix: fix }).then(function (r) { row = r.row; render(); bindPickLater(); }, fail);
+        };
+      });
     }
     function bindPickLater() { var x = el.querySelector(".pick"); if (x) x.onchange = function () { if (x.checked) ST.sel.add(row); else ST.sel.delete(row); if (ST.syncSel) ST.syncSel(); }; }
     function collect() {
