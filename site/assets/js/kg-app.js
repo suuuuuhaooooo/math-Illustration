@@ -256,13 +256,19 @@
       var raw = secs.reduce(function (a, s) { return a + s.units * s.pts; }, 0);
       if (S.to100 && raw > 0) secs.forEach(function (s) { s.pts = Math.round(s.pts * 100 / raw * 10) / 10; });
       secs.forEach(function (s) { s.total = Math.round(s.units * s.pts * 10) / 10; });
-      var jobs = [], done = 0;
-      b.qs.forEach(function (q) { kinds.forEach(function (k) { jobs.push({ q: q, k: k }); }); });
-      return run(jobs, 6, function (j) {
-        var u = CFG.api + "/api/kgbin/frag?q=" + j.q.id + "&v=" + j.q.v + "&k=" + j.k + S.layout + "&e=" + b.e + "&s=" + encodeURIComponent(j.q.sig);
-        return fetch(u).then(function (r) { if (!r.ok) { var e = new Error("frag"); e.code = r.status === 403 ? "expired" : "net"; throw e; } return r.arrayBuffer(); })
-          .then(function (ab) { j.bytes = ab; done++; say('<p class="meta">下載題目 ' + done + " / " + jobs.length + "…</p>"); });
-      }).then(function () {
+      /* 每種卷（試卷／詳解）只發 1 次請求，整份卷的小 PDF 打包下載（省 Worker 每日請求額度） */
+      var jobs = [];
+      return kinds.reduce(function (p, k) {
+        return p.then(function () {
+          say('<p class="meta">下載' + (k === "q" ? "試卷" : "詳解") + "題目（共 " + b.qs.length + " 題）…</p>");
+          return fetch(CFG.api + "/api/kgbin/bundle?l=" + b.list + "&k=" + k + S.layout + "&e=" + b.e + "&s=" + encodeURIComponent(b.bsig)).then(function (r) {
+            if (!r.ok) { var e = new Error("frag"); e.code = r.status === 403 ? "expired" : "net"; throw e; } return r.arrayBuffer();
+          }).then(function (ab) {
+            var dv = new DataView(ab), off = 0, i = 0;
+            while (off + 4 <= ab.byteLength && i < b.qs.length) { var len = dv.getUint32(off); off += 4; if (len) jobs.push({ q: b.qs[i], k: k, bytes: ab.slice(off, off + len) }); off += len; i++; }
+          });
+        });
+      }, Promise.resolve()).then(function () {
         say('<p class="meta">排版中…</p>');
         var wm = { email: B.email, date: new Date(B.ts + 288e5).toISOString().slice(0, 10), bid: B.bid }, res = {};
         return kinds.reduce(function (p, k) {
@@ -304,12 +310,11 @@
   function boot() {
     return (window.KG_READY || Promise.resolve(null)).then(function (a) {
       A = a; if (!A || !A.user()) { acct(); draw(); return; }
-      return Promise.all([api("GET", "/api/kg/me"), api("GET", "/api/kg/vols?subj=1")]).then(function (r) {
-        ME = r[0]; VOLS = {}; shim();
-        r[1].rows.forEach(function (x) { (VOLS[x.vol] = VOLS[x.vol] || {})[x.type] = { n: x.n, a: x.a }; });
-        var first = 0; for (var v = 1; v <= 12 && !first; v++) if (VOLS[v]) first = v;
-        if (first) { S.grade = Math.ceil(first / 2); S.term = first % 2 ? 1 : 2; }
-        acct(); return loadVol();
+      return api("GET", "/api/kg/init").then(function (r) { /* 一次拿齊身分、各冊題數和第一個有題目的冊次的分類資料 */
+        ME = r.me; VOLS = {}; shim();
+        r.vols.rows.forEach(function (x) { (VOLS[x.vol] = VOLS[x.vol] || {})[x.type] = { n: x.n, a: x.a }; });
+        S.grade = Math.ceil(r.vol / 2); S.term = r.vol % 2 ? 1 : 2;
+        FAC = r.facets; PICK = {}; acct(); draw();
       });
     }).catch(function (e) { $("#acct").innerHTML = '<span class="kg-msg">' + errText(e) + "</span>"; });
   }

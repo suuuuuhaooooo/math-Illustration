@@ -82,18 +82,40 @@
   }
   function list(id) {
     var L = $("list"); L.innerHTML = "載入中…"; $("pgs").innerHTML = "";
-    var q = "?status=" + ST.status + "&limit=30&offset=" + ST.off + (ST.vol ? "&vol=" + ST.vol : "") + (ST.paper ? "&paper=" + ST.paper : "") + (id ? "&id=" + encodeURIComponent(id) : "");
+    var q = "?status=" + ST.status + "&limit=100&offset=" + ST.off + (ST.vol ? "&vol=" + ST.vol : "") + (ST.paper ? "&paper=" + ST.paper : "") + (id ? "&id=" + encodeURIComponent(id) : "");
     api("GET", "/api/admin/kg/list" + q).then(function (r) {
       ST.rows = r.rows; ST.papers = r.papers;
       if (ST.paper && r.papers[ST.paper]) pages(ST.paper);
       L.innerHTML = '<p class="soft">共 ' + r.total + " 題，顯示第 " + (ST.off + 1) + "～" + (ST.off + r.rows.length) + " 題" + (ST.paper ? "" : "（選一份原卷可以在上方看原卷、重新裁圖）") + "</p>";
-      r.rows.forEach(function (row) { L.appendChild(card(row)); });
+      ST.sel = new Set();
+      var tb = document.createElement("div"); tb.className = "batch";
+      tb.innerHTML = '<label><input type="checkbox" id="selAll"> 全選這一頁</label><button class="pen" id="selClean">只選沒有紅色提醒的</button><span class="soft" id="selN">已選 0 題</span>' +
+        '<button class="pen go" data-b="approve">勾選的全部通過</button><button class="pen" data-b="dup">勾選的標為重複</button><button class="pen warn" data-b="off">勾選的下架</button>';
+      L.appendChild(tb);
+      var cards = r.rows.map(function (row) { var c = card(row); L.appendChild(c); return c; });
+      var sync = function () { $("selN").textContent = "已選 " + ST.sel.size + " 題"; cards.forEach(function (c) { var x = c.querySelector(".pick"); if (x) x.checked = ST.sel.has(c._row()); }); $("selAll").checked = ST.sel.size && ST.sel.size === cards.length; };
+      ST.syncSel = sync;
+      $("selAll").onchange = function () { var on = this.checked; cards.forEach(function (c) { if (on) ST.sel.add(c._row()); else ST.sel.delete(c._row()); }); sync(); };
+      $("selClean").onclick = function () { ST.sel.clear(); cards.forEach(function (c) { var q = c._row(); if (!parse(q.issues, []).length && q.ans_src !== "ai" && q.units) ST.sel.add(q); }); sync(); };
+      tb.querySelectorAll("[data-b]").forEach(function (b) {
+        b.onclick = function () {
+          var list = [].concat(Array.from(ST.sel)); if (!list.length) { alert("先勾選題目"); return; }
+          var act = b.dataset.b, name = { approve: "通過", dup: "標為重複", off: "下架" }[act];
+          if (!confirm("確定要把 " + list.length + " 題" + name + "？" + (act === "approve" ? "（還沒發題號的會依順序發號）" : ""))) return;
+          b.disabled = true;
+          api("POST", "/api/admin/kg/batch", { ids: list.map(function (q) { return q.id; }), action: act }).then(function (res) {
+            var map = {}; res.done.forEach(function (d) { map[d.from] = d.id; });
+            cards.forEach(function (c) { var q = c._row(); if (map[q.id]) { q.id = map[q.id]; q.status = act === "approve" ? "ok" : act; c.classList.add("done"); c._render(); } });
+            ST.sel.clear(); sync(); alert("完成 " + res.done.length + " 題");
+          }).catch(fail).then(function () { b.disabled = false; });
+        };
+      });
       var nav = document.createElement("div"); nav.className = "row";
       if (ST.off > 0) nav.insertAdjacentHTML("beforeend", '<button class="pen" id="prev">上一頁</button>');
       if (ST.off + r.rows.length < r.total) nav.insertAdjacentHTML("beforeend", '<button class="pen" id="next">下一頁</button>');
       L.appendChild(nav);
-      if ($("prev")) $("prev").onclick = function () { ST.off = Math.max(0, ST.off - 30); list(); };
-      if ($("next")) $("next").onclick = function () { ST.off += 30; list(); };
+      if ($("prev")) $("prev").onclick = function () { ST.off = Math.max(0, ST.off - 100); list(); };
+      if ($("next")) $("next").onclick = function () { ST.off += 100; list(); };
     }).catch(function (e) { L.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
   }
   function parse(v, d) { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -102,7 +124,7 @@
     var el = document.createElement("div"); el.className = "card";
     var figs = parse(row.figs, []), opts = parse(row.options, []), issues = parse(row.issues, []);
     function render() {
-      el.innerHTML = '<div class="hd"><b>' + esc(row.id) + '</b><span class="chip">' + (TYPES[row.type] || row.type) + '</span><span class="chip">' + STAT[row.status] + "</span>" + (row.ans_src === "ai" ? '<span class="chip bad">AI 解答待確認</span>' : "") +
+      el.innerHTML = '<div class="hd"><input type="checkbox" class="pick" aria-label="選取"' + (ST.sel && ST.sel.has(row) ? " checked" : "") + '><b>' + esc(row.id) + '</b><span class="chip">' + (TYPES[row.type] || row.type) + '</span><span class="chip">' + STAT[row.status] + "</span>" + (row.ans_src === "ai" ? '<span class="chip bad">AI 解答待確認</span>' : "") +
         (row.zy ? '<span class="chip">注音</span>' : "") + '<span class="soft">' + esc(row.src || "") + "</span></div>" +
         issues.map(function (s) { return '<div class="chip bad" style="margin:.2rem 0">' + esc(s) + "</div>"; }).join("") +
         (row.units ? '<div class="soft" style="font-size:.85rem">' + String(row.units).replace(/^,|,$/g, "").split(",").map(function (u) { return esc(window.KGU ? KGU.name(u) : u); }).join("<br>") + "</div>" : '<div class="chip bad">還沒標版本單元</div>') +
@@ -124,8 +146,10 @@
         (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="pen" data-a="draft">改回待審</button>' : "") + "</div>";
       loadImgs(el);
       el.querySelectorAll("[data-a]").forEach(function (b) { b.onclick = function () { act(b.dataset.a, b); }; });
+      if (el._row) bindPickLater();
       el.querySelectorAll("[data-crop]").forEach(function (b) { b.onclick = function () { startCrop(row, +b.dataset.crop, function () { render(); }); }; });
     }
+    function bindPickLater() { var x = el.querySelector(".pick"); if (x) x.onchange = function () { if (x.checked) ST.sel.add(row); else ST.sel.delete(row); if (ST.syncSel) ST.syncSel(); }; }
     function collect() {
       var o = { id: row.id };
       el.querySelectorAll("[data-f]").forEach(function (f) {
@@ -141,7 +165,9 @@
         : api("POST", "/api/admin/kg/status", { id: row.id, status: a }).then(function () { row.status = a; el.classList.add("done"); render(); });
       p.catch(fail).then(function () { btn.disabled = false; });
     }
-    render(); row._render = render; return el;
+    render(); row._render = render; el._row = function () { return row; }; el._render = function () { render(); bindPick(); };
+    function bindPick() { var x = el.querySelector(".pick"); if (x) x.onchange = function () { if (x.checked) ST.sel.add(row); else ST.sel.delete(row); if (ST.syncSel) ST.syncSel(); }; }
+    bindPick(); return el;
   }
 
   /* ---------- 原卷頁面＋裁圖 ---------- */
