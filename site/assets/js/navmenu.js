@@ -19,6 +19,7 @@
   NB.NAV = NB.NAV || [
     { g: "學習", id: "member", href: "member.html", t: "學員專區", d: "每日一題、錯題本、模擬卷與積分", ic: "member" },
     { g: "學習", id: "map", href: "map.html", t: "學習地圖", d: "單元之間怎麼連起來", ic: "map" },
+    { g: "學習", id: "kaogu", href: "kaogu.html", t: "考古組卷", d: "段考考古題組卷，附詳解；Google 登入每天免費 1 份", ic: "print" },
     { g: "免費工具・不用登入", id: "drill", href: "drill.html#print", t: "無限出題", d: "自動排版的 A4 練習卷，附答案卷", ic: "print" },
     { g: "免費工具・不用登入", id: "online", href: "drill.html#online", t: "線上練習", d: "一題一題作答，馬上批改", ic: "pen" },
     { g: "免費工具・不用登入", id: "games", href: "games.html", t: "遊戲場", d: "六個小遊戲：改考卷、修計算機、反應賽", ic: "game" },

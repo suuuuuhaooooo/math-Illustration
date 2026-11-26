@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>考古組卷｜數光島筆記本</title>
+<meta name="description" content="國小數學段考考古題組卷：依冊次、題型自動組成 A4 考卷，附詳解卷。Google 登入，每天免費一份。">
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=LXGW+WenKai+TC:wght@400;700&display=swap">
+<link rel="stylesheet" href="assets/css/notebook.css">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<script src="assets/js/theme-lite.js"></script>
+<style>
+.kg .row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.5rem 0}
+.kg select,.kg input[type=number]{font:inherit;padding:.35rem .5rem;border-radius:.5rem;border:1px solid var(--line,#c9d2dd);background:var(--card,#fff);color:inherit}
+.kg input[type=number]{width:4.5rem}
+.kg table{width:100%;border-collapse:collapse;margin:.6rem 0}
+.kg th,.kg td{padding:.4rem .3rem;border-bottom:1px solid var(--line,#e3e8ef);text-align:left;font-size:.95rem}
+.kg td.n{white-space:nowrap}
+.kg .btn{font:inherit;cursor:pointer;border:0;border-radius:.6rem;padding:.6rem 1.1rem;background:#1f6f8b;color:#fff;font-weight:700}
+.kg .btn.sec{background:transparent;color:inherit;border:1px solid var(--line,#c9d2dd)}
+.kg .btn:disabled{opacity:.5;cursor:default}
+.kg .pill{display:inline-block;padding:.15rem .6rem;border-radius:999px;background:rgba(31,111,139,.12);font-size:.9rem}
+.kg .msg{padding:.6rem .8rem;border-radius:.6rem;background:rgba(200,120,0,.12);margin:.6rem 0}
+.kg .msg.ok{background:rgba(27,122,52,.12)}
+.kg .dl{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}
+.kg .dl a{text-decoration:none}
+.kg iframe{width:100%;height:70vh;border:1px solid var(--line,#c9d2dd);border-radius:.6rem;background:#fff}
+.kg .soft{opacity:.75;font-size:.9rem}
+.kg label{cursor:pointer}
+.kg .units details{margin:.25rem 0;padding:.2rem .5rem;border-left:3px solid rgba(31,111,139,.35)}
+.kg .units summary{cursor:pointer}
+.kg .units label.u{display:block;margin:.15rem 0 .15rem 1.4rem;font-size:.92rem}
+.kg .chip{display:inline-flex;gap:.25rem;align-items:center;padding:.15rem .55rem;border:1px solid var(--line,#d5dbe3);border-radius:999px;font-size:.88rem}
+.kg .zero{opacity:.45}
+.kg details.kt{margin:.4rem 0}
+.kg .pq{display:flex;gap:.5rem;align-items:flex-start;border:1px solid var(--line,#dde3ea);border-radius:.6rem;padding:.5rem;margin:.4rem 0;background:var(--card,#fff)}
+.kg .pq .pv{background:#fff;color:#111;padding:.3rem .5rem;border-radius:.4rem;line-height:1.8;margin-top:.2rem}
+.kg .pq .pv .blank{display:inline-block;width:2.2em;border-bottom:1px solid #888}
+.kg .pq img{max-width:100%}
+</style>
+</head>
+<body data-root="./" data-page="legal">
+<main class="wrap legal kg" id="app">
+<nav class="bar"><a class="back" href="../">← 回首頁</a></nav>
+<section class="sheet">
+<h2><span class="tag">考古組卷</span>段考考古題，自動組卷</h2>
+<p class="meta">從各校段考考古題重新組成 A4 考卷，每題都有詳解、學習表現與學習內容。用 Google 帳號登入就能使用：一般帳號每天 1 份，班級學員每天 3 份。發現題目有錯，按頁尾「回報問題」告訴我們，確認後會送你額外的組卷次數。</p>
+<div id="who" class="row"><span class="soft">載入中…</span></div>
+</section>
+
+<section class="sheet" id="form" hidden>
+<h3>1. 選範圍</h3>
+<div class="row"><label>冊次 <select id="vol"></select></label><span class="soft" id="avail"></span></div>
+<h3>2. 範圍 <span class="soft">（都不選＝整冊）</span></h3>
+<div id="scope"></div>
+<h3>3. 大題與配分</h3>
+<div class="row" id="handRow" hidden><label><input type="checkbox" id="hand"> 手選題目（老師）：自己挑要放進卷子的題目</label></div>
+<div id="pool" hidden></div>
+<table><thead><tr><th>大題</th><th>題數</th><th>計分</th><th>分數</th><th class="soft">可用</th></tr></thead><tbody id="secs"></tbody></table>
+<div class="row"><label><input type="checkbox" id="to100" checked> 自動調成 100 分</label><span class="soft" id="est"></span></div>
+<h3>4. 版面</h3>
+<div class="row">
+<label><input type="radio" name="lay" value="1" checked> 單欄（出版社題庫風格）</label>
+<label><input type="radio" name="lay" value="2"> 雙欄（省紙）</label>
+</div>
+<div class="row"><label><input type="checkbox" id="wantQ" checked> 試卷</label><label><input type="checkbox" id="wantS" checked> 詳解卷</label></div>
+<div class="row"><button class="btn" id="go">組卷（用掉今天 1 次）</button><span class="soft" id="left"></span></div>
+<div id="out"></div>
+</section>
+</main>
+<script>window.KG_READY=new Promise(function(r){window.__nbAuthResolve=r;setTimeout(function(){r(null)},12000)});</script>
+<script src="assets/data/config.js"></script>
+<script type="module" src="assets/js/auth.js"></script>
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/js/catalog.js"></script>
+<script src="assets/data/editions.js"></script>
+<script src="assets/js/kg-units.js"></script>
+<script src="assets/vendor/pdf-lib/pdf-lib.min.js"></script>
+<script src="assets/js/kg-pdf.js"></script>
+<script src="assets/js/kg-app.js"></script>
+<script src="assets/js/footer.js"></script>
+</body>
+</html>
