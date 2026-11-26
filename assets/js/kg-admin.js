@@ -1,0 +1,241 @@
+/* 考古題後台：總覽、審核（對照原卷、修改、重新裁圖、通過發題號）、匯入、加碼次數 */
+(function () {
+  "use strict";
+  var CFG = window.NB_CONFIG || {}, A = null, $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+  var TYPES = { choice: "單選", multi: "複選", tf: "是非", fill: "填充", calc: "計算", word: "應用", draw: "作圖", match: "連連看" };
+  var STAT = { draft: "待審", ok: "已上架", off: "下架", dup: "重複" };
+  var VOLN = function (v) { return "第" + v + "冊（" + "一二三四五六"[Math.floor((v - 1) / 2)] + ((v % 2) ? "上" : "下") + "）"; };
+  var FIELDS = [["diff", "難易度（易／中／難）"], ["know", "知識向度"], ["cog_dim", "認知向度"], ["cog_lv", "認知層次"], ["ktype", "知識類型"], ["perf", "學習表現"], ["content", "學習內容"], ["core", "核心素養"], ["src", "出處"], ["note", "備註（不會印出）"]];
+  var LET = "ㄅㄆㄇㄈㄉㄊ";
+  var BLOB = {}, ST = { tab: "stats", vol: 0, paper: "", status: "draft", off: 0, rows: [], papers: {}, crop: null };
+
+  /* ---------- API ---------- */
+  function call(method, path, body, raw) {
+    return A.token().then(function (tok) {
+      var o = { method: method, headers: { Authorization: "Bearer " + tok } };
+      if (raw) { o.headers["Content-Type"] = raw.type || "application/octet-stream"; o.body = raw; }
+      else if (body) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+      return fetch(CFG.api + path, o);
+    });
+  }
+  function api(method, path, body) {
+    return call(method, path, body).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.err || r.status); e.code = j.err || r.status; throw e; } return j; }); });
+  }
+  function put(key, blob) { return call("POST", "/api/kgbin/put?key=" + encodeURIComponent(key), null, blob).then(function (r) { if (!r.ok) throw new Error("上傳失敗 " + key + "（" + r.status + "）"); }); }
+  function img(key) {
+    if (!BLOB[key]) BLOB[key] = call("GET", "/api/kgbin/file?key=" + encodeURIComponent(key)).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (b) { return URL.createObjectURL(b); });
+    return BLOB[key];
+  }
+  function fail(e) { alert("失敗：" + (e && (e.code || e.message))); }
+
+  /* ---------- 預覽：把 LaTeX 片段轉成 HTML（只處理題目會用到的指令） ---------- */
+  function tex2html(s, figs) {
+    var parts = String(s || "").split(/(\$[^$]+\$)/), out = "";
+    parts.forEach(function (p) {
+      if (/^\$[^$]+\$$/.test(p)) { try { out += katex.renderToString(p.slice(1, -1), { throwOnError: false }); } catch (e) { out += esc(p); } return; }
+      var h = esc(p);
+      h = h.replace(/\\fig\{(\d+)\}\{([\d.]+)\}/g, function (m, i, w) { var k = (figs || [])[+i - 1]; return k ? '<img data-key="' + esc(k) + '" style="width:' + Math.min(+w * 3.2, 560) + 'px" alt="圖' + i + '">' : '<span class="chip bad">缺圖' + i + "</span>"; })
+        .replace(/\\\\(\[[^\]]*\])?/g, "<br>").replace(/\\blank/g, '<span class="blank"></span>').replace(/\\fbox\{\\phantom\{0\}\}/g, "□")
+        .replace(/\\underline\{\\hspace\{[^}]*\}\}/g, "＿＿＿＿").replace(/\\(qquad|quad)/g, "　").replace(/\\textbf\{([^}]*)\}/g, "<b>$1</b>").replace(/\\vcalc\{([^}]*)\}\{([^}]*)\}\{([^}]*)\}/g, "（直式 $1 $2 $3）");
+      out += h;
+    });
+    return out;
+  }
+  function loadImgs(root) { root.querySelectorAll("img[data-key]").forEach(function (im) { img(im.dataset.key).then(function (u) { im.src = u; }, function () { im.alt = "（讀不到圖）"; }); }); }
+
+  /* ---------- 分頁 ---------- */
+  function tab(t) {
+    ST.tab = t; document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
+    ({ stats: stats, review: review, import: importPane, bonus: bonus })[t]();
+  }
+
+  function stats() {
+    var p = $("pane"); p.innerHTML = "載入中…";
+    api("GET", "/api/admin/kg/stats").then(function (r) {
+      var by = {};
+      r.rows.forEach(function (x) { var k = x.vol; by[k] = by[k] || { draft: 0, ok: 0, off: 0, dup: 0 }; by[k][x.status] = x.n; });
+      p.innerHTML = "<h3>題庫狀態</h3>" +
+        (!r.svc ? '<p class="chip bad">Worker 還沒設定密鑰 KG_SVC：審核通過的題目沒辦法自動編成 PDF。</p>' : "") +
+        "<p>原卷 " + r.papers + " 份；已上架但還沒編好 PDF 的題目：<b>" + r.pendingFrag + "</b> 題" + (r.pendingFrag ? "（GitHub Actions「考古題編 PDF」每 6 小時自動跑一次，也可以到 Actions 手動按 Run workflow）" : "") + "</p>" +
+        "<table><tr><th>冊次</th><th>待審</th><th>已上架</th><th>重複</th><th>下架</th></tr>" +
+        Object.keys(by).sort(function (a, b) { return a - b; }).map(function (v) { var x = by[v]; return "<tr><td>" + VOLN(+v) + "</td><td>" + x.draft + "</td><td>" + x.ok + "</td><td>" + x.dup + "</td><td>" + x.off + "</td></tr>"; }).join("") + "</table>";
+    }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+  }
+
+  /* ---------- 審核 ---------- */
+  function review() {
+    var p = $("pane");
+    p.innerHTML = '<div class="row"><select id="fv"><option value="0">全部冊次</option>' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (v) { return '<option value="' + v + '"' + (ST.vol === v ? " selected" : "") + ">" + VOLN(v) + "</option>"; }).join("") +
+      '</select><select id="fp"><option value="">全部原卷</option></select><select id="fs">' + Object.keys(STAT).map(function (k) { return '<option value="' + k + '"' + (ST.status === k ? " selected" : "") + ">" + STAT[k] + "</option>"; }).join("") +
+      '</select><input id="fid" placeholder="題號或 tmp 編號" size="16"><button class="btn" id="fgo">查詢</button></div><div id="pgs"></div><div id="list"></div>';
+    $("fv").onchange = function () { ST.vol = +this.value; ST.paper = ""; ST.off = 0; papers().then(list); };
+    $("fp").onchange = function () { ST.paper = this.value; ST.off = 0; list(); };
+    $("fs").onchange = function () { ST.status = this.value; ST.off = 0; list(); };
+    $("fgo").onclick = function () { ST.off = 0; list($("fid").value.trim()); };
+    papers().then(list);
+  }
+  function papers() {
+    return api("GET", "/api/admin/kg/papers" + (ST.vol ? "?vol=" + ST.vol : "")).then(function (r) {
+      $("fp").innerHTML = '<option value="">全部原卷（' + r.rows.length + "）</option>" + r.rows.map(function (x) { return '<option value="' + x.id + '"' + (ST.paper === x.id ? " selected" : "") + ">" + esc(x.label || x.id) + "（待審 " + x.nd + "／" + x.nq + "）</option>"; }).join("");
+    });
+  }
+  function list(id) {
+    var L = $("list"); L.innerHTML = "載入中…"; $("pgs").innerHTML = "";
+    var q = "?status=" + ST.status + "&limit=30&offset=" + ST.off + (ST.vol ? "&vol=" + ST.vol : "") + (ST.paper ? "&paper=" + ST.paper : "") + (id ? "&id=" + encodeURIComponent(id) : "");
+    api("GET", "/api/admin/kg/list" + q).then(function (r) {
+      ST.rows = r.rows; ST.papers = r.papers;
+      if (ST.paper && r.papers[ST.paper]) pages(ST.paper);
+      L.innerHTML = '<p class="soft">共 ' + r.total + " 題，顯示第 " + (ST.off + 1) + "～" + (ST.off + r.rows.length) + " 題" + (ST.paper ? "" : "（選一份原卷可以在上方看原卷、重新裁圖）") + "</p>";
+      r.rows.forEach(function (row) { L.appendChild(card(row)); });
+      var nav = document.createElement("div"); nav.className = "row";
+      if (ST.off > 0) nav.insertAdjacentHTML("beforeend", '<button class="btn" id="prev">上一頁</button>');
+      if (ST.off + r.rows.length < r.total) nav.insertAdjacentHTML("beforeend", '<button class="btn" id="next">下一頁</button>');
+      L.appendChild(nav);
+      if ($("prev")) $("prev").onclick = function () { ST.off = Math.max(0, ST.off - 30); list(); };
+      if ($("next")) $("next").onclick = function () { ST.off += 30; list(); };
+    }).catch(function (e) { L.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+  }
+  function parse(v, d) { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+
+  function card(row) {
+    var el = document.createElement("div"); el.className = "card";
+    var figs = parse(row.figs, []), opts = parse(row.options, []), issues = parse(row.issues, []);
+    function render() {
+      el.innerHTML = '<div class="hd"><b>' + esc(row.id) + '</b><span class="chip">' + (TYPES[row.type] || row.type) + '</span><span class="chip">' + STAT[row.status] + "</span>" + (row.ans_src === "ai" ? '<span class="chip bad">AI 解答待確認</span>' : "") +
+        (row.zy ? '<span class="chip">注音</span>' : "") + '<span class="soft">' + esc(row.src || "") + "</span></div>" +
+        issues.map(function (s) { return '<div class="chip bad" style="margin:.2rem 0">' + esc(s) + "</div>"; }).join("") +
+        (row.units ? '<div class="soft" style="font-size:.85rem">' + String(row.units).replace(/^,|,$/g, "").split(",").map(function (u) { return esc(window.KGU ? KGU.name(u) : u); }).join("<br>") + "</div>" : '<div class="chip bad">還沒標版本單元</div>') +
+        '<div class="pv">' + tex2html(row.stem, figs) + (opts.length ? "<ol type=\"1\">" + opts.map(function (o, i) { return "<li>" + LET[i] + ". " + tex2html(o) + "</li>"; }).join("") + "</ol>" : "") +
+        '<div class="ans">《答案》' + tex2html(row.answer) + '</div><div class="sol">《詳解》' + tex2html(row.solution) + "</div></div>" +
+        '<details><summary>修改題目與分類</summary>' +
+        '<div class="row"><label>題型 <select data-f="type">' + Object.keys(TYPES).map(function (k) { return '<option value="' + k + '"' + (row.type === k ? " selected" : "") + ">" + TYPES[k] + "</option>"; }).join("") + "</select></label>" +
+        '<label><input type="checkbox" data-f="zy"' + (row.zy ? " checked" : "") + "> 加注音</label></div>" +
+        "<label>題幹（LaTeX：$算式$、\\blank 空格、\\fig{1}{30} 第 1 張圖寬 30mm）<textarea data-f=\"stem\">" + esc(row.stem) + "</textarea></label>" +
+        "<label>選項（一行一個）<textarea data-f=\"options\">" + esc(opts.join("\n")) + "</textarea></label>" +
+        '<label>簡答<textarea data-f="answer" style="min-height:2.2rem">' + esc(row.answer) + "</textarea></label>" +
+        "<label>詳解<textarea data-f=\"solution\">" + esc(row.solution || "") + "</textarea></label>" +
+        '<label>版本單元（代號用逗號分開，例：1un-8.2, 1uh-7.1, 1uk-8.2）<input data-f="units" value="' + esc(String(row.units || "").replace(/^,|,$/g, "").split(",").join(", ")) + '" style="width:100%"></label>' +
+        '<div class="grid">' + FIELDS.map(function (f) { return "<label>" + f[1] + '<input data-f="' + f[0] + '" value="' + esc(row[f[0]] || "") + '"></label>'; }).join("") + "</div>" +
+        '<div class="row soft">圖片：' + (figs.length ? figs.map(function (k, i) { return "第 " + (i + 1) + " 張 <button class=\"btn\" data-crop=\"" + i + "\">重新裁切</button>"; }).join(" ") : "沒有") + ' <button class="btn" data-crop="' + figs.length + '">新增一張圖</button></div>' +
+        '<div class="row"><button class="btn pri" data-a="save">儲存</button></div></details>' +
+        '<div class="row">' + (row.status !== "ok" ? '<button class="btn ok" data-a="approve">' + (row.id.indexOf("tmp:") === 0 ? "通過（發題號）" : "重新上架") + "</button>" : "") +
+        (row.status !== "dup" ? '<button class="btn" data-a="dup">標為重複</button>' : "") + (row.status !== "off" ? '<button class="btn warn" data-a="off">下架／不收</button>' : "") +
+        (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="btn" data-a="draft">改回待審</button>' : "") + "</div>";
+      loadImgs(el);
+      el.querySelectorAll("[data-a]").forEach(function (b) { b.onclick = function () { act(b.dataset.a, b); }; });
+      el.querySelectorAll("[data-crop]").forEach(function (b) { b.onclick = function () { startCrop(row, +b.dataset.crop, function () { render(); }); }; });
+    }
+    function collect() {
+      var o = { id: row.id };
+      el.querySelectorAll("[data-f]").forEach(function (f) {
+        var k = f.dataset.f;
+        o[k] = k === "zy" ? f.checked : k === "options" ? f.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean) : f.value;
+      });
+      return o;
+    }
+    function act(a, btn) {
+      btn.disabled = true;
+      var p = a === "save" ? api("POST", "/api/admin/kg/save", collect()).then(function (r) { row = r.row; figs = parse(row.figs, []); opts = parse(row.options, []); render(); })
+        : a === "approve" ? (el.querySelector("details[open]") ? api("POST", "/api/admin/kg/save", collect()) : Promise.resolve()).then(function () { return api("POST", "/api/admin/kg/approve", { id: row.id }); }).then(function (r) { row.id = r.id; row.status = "ok"; el.classList.add("done"); render(); })
+        : api("POST", "/api/admin/kg/status", { id: row.id, status: a }).then(function () { row.status = a; el.classList.add("done"); render(); });
+      p.catch(fail).then(function () { btn.disabled = false; });
+    }
+    render(); row._render = render; return el;
+  }
+
+  /* ---------- 原卷頁面＋裁圖 ---------- */
+  function pages(pid) {
+    var P = ST.papers[pid]; if (!P) return;
+    var box = $("pgs");
+    box.innerHTML = '<details open><summary>原卷：' + esc(P.label || pid) + '</summary><div id="cropHint"></div><div class="pages">' + P.pages.map(function (k, i) { return '<div class="pg" data-i="' + i + '"><img data-key="' + esc(k) + '" alt="第' + (i + 1) + '頁"></div>'; }).join("") + "</div></details>";
+    loadImgs(box);
+    box.querySelectorAll(".pg").forEach(function (pg) { bindDrag(pg); });
+  }
+  function startCrop(row, fi, done) {
+    if (!row.paper || !ST.papers[row.paper]) { alert("請先在上方選擇這題的原卷，才能從原卷裁圖。"); return; }
+    if (ST.paper !== row.paper) { ST.paper = row.paper; $("fp").value = row.paper; pages(row.paper); }
+    ST.crop = { row: row, fi: fi, done: done };
+    $("cropHint").innerHTML = '<div class="crop-hint">在下面的原卷上拖曳框出「' + esc(row.id) + "」第 " + (fi + 1) + ' 張圖　<button class="btn" id="cropX" style="background:#fff">取消</button></div>';
+    $("cropX").onclick = function () { ST.crop = null; $("cropHint").innerHTML = ""; };
+    $("pgs").scrollIntoView({ behavior: "smooth" });
+  }
+  function bindDrag(pg) {
+    var im = pg.querySelector("img"), sel = null, x0, y0;
+    function pos(e) { var r = im.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return [Math.max(0, Math.min(r.width, t.clientX - r.left)), Math.max(0, Math.min(r.height, t.clientY - r.top))]; }
+    function down(e) { if (!ST.crop) return; e.preventDefault(); var p = pos(e); x0 = p[0]; y0 = p[1]; sel = document.createElement("div"); sel.className = "sel"; pg.appendChild(sel); move(e); }
+    function move(e) { if (!sel) return; e.preventDefault(); var p = pos(e); sel.style.left = Math.min(x0, p[0]) + "px"; sel.style.top = Math.min(y0, p[1]) + "px"; sel.style.width = Math.abs(p[0] - x0) + "px"; sel.style.height = Math.abs(p[1] - y0) + "px"; }
+    function up(e) {
+      if (!sel) return; var r = im.getBoundingClientRect(), s = sel.getBoundingClientRect(); sel.remove(); sel = null;
+      if (s.width < 8 || s.height < 8) return;
+      var k = im.naturalWidth / r.width, c = document.createElement("canvas");
+      c.width = Math.round(s.width * k); c.height = Math.round(s.height * k);
+      c.getContext("2d").drawImage(im, (s.left - r.left) * k, (s.top - r.top) * k, c.width, c.height, 0, 0, c.width, c.height);
+      var job = ST.crop; if (!job) return;
+      c.toBlob(function (blob) {
+        var row = job.row, figs = parse(row.figs, []), key = "src/" + row.paper + "/crop-" + Date.now().toString(36) + ".png";
+        put(key, blob).then(function () { figs[job.fi] = key; return api("POST", "/api/admin/kg/save", { id: row.id, figs: figs }); })
+          .then(function (r) { Object.assign(row, r.row); ST.crop = null; $("cropHint").innerHTML = ""; job.done(); })
+          .catch(fail);
+      }, "image/png");
+    }
+    im.addEventListener("mousedown", down); window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+    im.addEventListener("touchstart", down, { passive: false }); im.addEventListener("touchmove", move, { passive: false }); im.addEventListener("touchend", up);
+  }
+
+  /* ---------- 匯入 ---------- */
+  function importPane() {
+    $("pane").innerHTML = "<h3>匯入題目包</h3><p>選擇整理好的題目包（.json，可以一次選好幾個）。圖片會先上傳，再匯入題目；重複匯入不會蓋掉已經審過或改過的題目。</p>" +
+      '<div class="row"><input type="file" id="pk" accept=".json,application/json" multiple><button class="btn pri" id="pkgo">開始匯入</button></div><div class="log" id="plog"></div>';
+    $("pkgo").onclick = function () {
+      var files = [].slice.call($("pk").files), log = $("plog"), say = function (s) { log.textContent += s + "\n"; log.scrollTop = 1e9; };
+      if (!files.length) return;
+      this.disabled = true; var me = this;
+      files.reduce(function (p, f) {
+        return p.then(function () { return f.text(); }).then(function (t) {
+          var pack = JSON.parse(t), list = pack.papers || [pack];
+          return list.reduce(function (p2, P) {
+            return p2.then(function () {
+              var pid = P.paper.id, names = Object.keys(P.files || {}); say("▶ " + (P.label || pid) + "：" + names.length + " 個圖檔、" + P.questions.length + " 題");
+              return names.reduce(function (p3, n) {
+                return p3.then(function () { var bin = Uint8Array.from(atob(P.files[n]), function (c) { return c.charCodeAt(0); }); return put("src/" + pid + "/" + n, new Blob([bin], { type: n.endsWith(".png") ? "image/png" : "image/jpeg" })); });
+              }, Promise.resolve()).then(function () {
+                return api("POST", "/api/admin/kg/import", { paper: P.paper, label: P.label, pages: P.pages, questions: P.questions });
+              }).then(function (r) { say("  ✓ 匯入 " + r.n + " 題"); }, function (e) { say("  ✗ " + (e.code || e.message)); });
+            });
+          }, Promise.resolve());
+        }).catch(function (e) { say("✗ " + f.name + "：" + e.message); });
+      }, Promise.resolve()).then(function () { say("完成。到「審核」分頁開始審題。"); me.disabled = false; });
+    };
+  }
+
+  /* ---------- 加碼次數 ---------- */
+  function bonus() {
+    var p = $("pane"); p.innerHTML = "載入中…";
+    Promise.all([api("GET", "/api/admin/kg/bonus"), api("GET", "/api/admin/reports").catch(function () { return { rows: [] }; })]).then(function (r) {
+      var B = r[0], R = (r[1].rows || []).slice(0, 40);
+      p.innerHTML = "<h3>發加碼次數</h3><div class=\"row\"><input id=\"be\" placeholder=\"Email\" size=\"28\"><input id=\"bd\" type=\"number\" value=\"1\" style=\"width:4rem\"><input id=\"bw\" placeholder=\"原因（例：回報錯誤）\"><button class=\"btn pri\" id=\"bgo\">送出</button></div>" +
+        "<h3>最近的問題回報</h3><table><tr><th>時間</th><th>帳號</th><th>內容</th><th></th></tr>" + R.map(function (x) {
+          return "<tr><td>" + new Date(x.ts).toLocaleString("zh-TW", { hour12: false }) + "</td><td>" + esc(x.email || "") + "</td><td>" + esc(String(x.msg || "").slice(0, 80)) + '</td><td><button class="btn" data-e="' + esc(x.email || "") + '">＋1 組卷</button></td></tr>';
+        }).join("") + "</table>" +
+        "<h3>目前有加碼次數的帳號</h3><table><tr><th>帳號</th><th>剩餘</th></tr>" + B.rows.map(function (x) { return "<tr><td>" + esc(x.email) + "</td><td>" + x.n + "</td></tr>"; }).join("") + "</table>" +
+        "<h3>紀錄</h3><table>" + B.log.map(function (x) { return "<tr><td>" + new Date(x.ts).toLocaleString("zh-TW", { hour12: false }) + "</td><td>" + esc(x.email) + "</td><td>" + (x.delta > 0 ? "+" : "") + x.delta + "</td><td>" + esc(x.why || "") + "</td></tr>"; }).join("") + "</table>";
+      var send = function (email, d, why) { return api("POST", "/api/admin/kg/bonus", { email: email, delta: d, why: why }).then(function (r) { alert(email + " 現在有 " + r.n + " 次加碼"); bonus(); }, fail); };
+      $("bgo").onclick = function () { send($("be").value.trim(), +$("bd").value, $("bw").value); };
+      p.querySelectorAll("[data-e]").forEach(function (b) { b.onclick = function () { if (b.dataset.e) send(b.dataset.e, 1, "回報錯誤"); }; });
+    }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+  }
+
+  /* ---------- 啟動 ---------- */
+  window.KG_READY.then(function (a) {
+    A = a; var w = $("who");
+    if (!A) { w.textContent = "登入功能載入失敗"; return; }
+    if (!A.user()) { w.innerHTML = '<button class="btn pri" id="li">用 Google 登入</button>'; $("li").onclick = function () { A.signIn().then(function () { location.reload(); }); }; return; }
+    api("GET", "/api/kg/me").then(function (me) {
+      if (!me.admin) { w.innerHTML = '<span class="chip bad">這個帳號（' + esc(me.email) + "）不是管理員。</span>"; return; }
+      w.innerHTML = '<span class="chip">' + esc(me.email) + "・管理員</span>";
+      $("tabs").hidden = false; document.querySelectorAll("#tabs button").forEach(function (b) { b.onclick = function () { tab(b.dataset.t); }; });
+      tab("stats");
+    }).catch(function (e) { w.innerHTML = '<span class="chip bad">' + (e.code === "no_kdb" ? "Worker 還沒綁定考古資料庫（KDB）" : "讀取失敗：" + esc(e.code)) + "</span>"; });
+  });
+})();
