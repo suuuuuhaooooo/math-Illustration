@@ -50,7 +50,7 @@
   function layoutPages(doc, PDF, M, G, hdr, secTexts, frs, opt, layout, helv) {
     var MARGIN = 15 * MM, TOP = 14 * MM, BOT = 16 * MM, NUMW = 8 * MM;
     var COLW = (layout === "1" ? 180 : 87) * MM, cols = layout === "1" ? [MARGIN] : [MARGIN, MARGIN + COLW + 6 * MM];
-    var GAP = (opt.kind === "q" ? 3.2 : 5) * MM, BASE_FIX = 1.5;   /* 題號字片和小 PDF 第一行的基線差 */
+    var GAP = (opt.kind === "q" ? 3.2 : 5) * MM, BASE_FIX = 14 - 9.8;   /* 小 PDF 第一行基線固定在框頂下 14pt（texlib.FIRST_BASE），題號字片的基線在字片頂下 9.8pt */
     var st = { page: null, col: 0, y: 0, top: 0, pages: [] };
 
     function newPage(first) {
