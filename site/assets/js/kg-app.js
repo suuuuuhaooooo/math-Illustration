@@ -310,7 +310,9 @@
   function boot() {
     return (window.KG_READY || Promise.resolve(null)).then(function (a) {
       A = a; if (!A || !A.user()) { acct(); draw(); return; }
-      return api("GET", "/api/kg/init").then(function (r) { /* 一次拿齊身分、各冊題數和第一個有題目的冊次的分類資料 */
+      var init = function (n) { return api("GET", "/api/kg/init").catch(function (e) { /* 剛啟動的伺服器偶爾來不及回應：等一下自動再試，最多 2 次 */
+        if (e.code !== "net" || n >= 2) throw e; return new Promise(function (r) { setTimeout(r, 1500 * (n + 1)); }).then(function () { return init(n + 1); }); }); };
+      return init(0).then(function (r) { /* 一次拿齊身分、各冊題數和第一個有題目的冊次的分類資料 */
         ME = r.me; VOLS = {}; shim();
         r.vols.rows.forEach(function (x) { (VOLS[x.vol] = VOLS[x.vol] || {})[x.type] = { n: x.n, a: x.a }; });
         S.grade = Math.ceil(r.vol / 2); S.term = r.vol % 2 ? 1 : 2;
