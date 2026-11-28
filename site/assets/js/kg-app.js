@@ -19,22 +19,42 @@
     kg_limit: "今天的組卷次數用完了。明天再來，或回報題目錯誤（右下角「回報問題」）獲得加碼次數。",
     kg_empty: "符合條件的題目還沒有（題庫還在建置中），請放寬範圍再試。",
     no_kdb: "考古題庫還沒開通，請稍後再試。", net: "連線失敗，請檢查網路後再試一次。",
+    offline: "你的裝置現在連不上網路，請檢查 Wi-Fi 或行動網路後再試一次。",
+    auth: "登入狀態失效了，請重新整理頁面；還是不行就從右上角選單登出再登入。", no_token: "請先登入。", bad_token: "登入狀態失效了，請重新整理頁面再試。",
+    rate_limited: "操作太頻繁了，請等一分鐘再試。",
+    server: "伺服器出了點問題（已自動記錄），請稍後再試；一直發生請按右下角「回報問題」。",
     bad_plan: "請至少選一個大題，總題數不超過 80 題。", expired: "下載連結過期了，請重新組卷。", forbidden: "這個功能只開放給老師。"
   };
   var vol = function () { return (S.grade - 1) * 2 + S.term; };
   var VOLNAME = function (v) { return "第" + v + "冊（" + "一二三四五六"[Math.floor((v - 1) / 2)] + "年級" + ((v % 2) ? "上" : "下") + "學期）"; };
   var staff = function () { return ME && (ME.admin || ME.role === "teacher"); };
 
+  /* 每天的免費額度在 UTC 0 點＝台灣早上 8 點歸零 */
+  function resetAt() { var tw = new Date(Date.now() + 8 * 36e5).getUTCHours(); return (tw < 8 ? "今天" : "明天") + "早上 8 點"; }
+  function busyText(what) {
+    return "系統今天的免費用量" + (what === "near" ? "快用完了，為了不讓整個網站停擺，先暫停組卷" : "已經用完（或伺服器暫時忙不過來）") +
+      "。台灣時間" + resetAt() + "會自動恢復，到時候再來就可以了；如果幾分鐘後就好了，也可以先再試一次。造成不便很抱歉！";
+  }
+  function fail(code) { var x = new Error(code); x.code = code; return x; }
+  /* fetch 失敗時分辨原因：裝置沒網路，還是伺服器連得到卻被 Cloudflare 擋下（每日額度用完、CPU 超時，回應沒有 CORS 標頭，瀏覽器看不到內容） */
+  function diagnose() {
+    if (navigator.onLine === false) return Promise.resolve(fail("offline"));
+    return fetch(CFG.api + "/api/announce", { mode: "no-cors", cache: "no-store" }).then(function () { return fail("busy"); }, function () { return fail("offline"); });
+  }
   function api(method, path, body) {
-    return A.token().then(function (tok) {
+    return A.token().catch(function () { throw fail("auth"); }).then(function (tok) {
       var o = { method: method, headers: { Authorization: "Bearer " + tok } };
       if (body) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
-      return fetch(CFG.api + path, o);
+      return fetch(CFG.api + path, o).catch(function () { return diagnose().then(function (e) { throw e; }); });
     }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.err || "http"); e.code = j.err || "http"; throw e; } return j; });
-    }, function (e) { if (e.code) throw e; var x = new Error("net"); x.code = "net"; throw x; });
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = fail(j.err || (r.status === 429 || r.status === 503 ? "busy" : "http")); e.what = j.what; throw e; } return j; });
+    });
   }
-  function errText(e) { return ERR[e && e.code] || ("發生錯誤（" + esc(e && (e.code || e.message)) + "）"); }
+  function errText(e) {
+    if (e && e.code === "busy") return busyText("full");
+    if (e && e.code === "kg_busy") return busyText("near");
+    return ERR[e && e.code] || ("發生錯誤（" + esc(e && (e.code || e.message)) + "）"); }
 
   /* ---------- 版面骨架（和無限出題同一套） ---------- */
   var app = document.getElementById("app");
@@ -261,8 +281,8 @@
       return kinds.reduce(function (p, k) {
         return p.then(function () {
           say('<p class="meta">下載' + (k === "q" ? "試卷" : "詳解") + "題目（共 " + b.qs.length + " 題）…</p>");
-          return fetch(CFG.api + "/api/kgbin/bundle?l=" + b.list + "&k=" + k + S.layout + "&e=" + b.e + "&s=" + encodeURIComponent(b.bsig)).then(function (r) {
-            if (!r.ok) { var e = new Error("frag"); e.code = r.status === 403 ? "expired" : "net"; throw e; } return r.arrayBuffer();
+          return fetch(CFG.api + "/api/kgbin/bundle?l=" + b.list + "&k=" + k + S.layout + "&e=" + b.e + "&s=" + encodeURIComponent(b.bsig)).catch(function () { return diagnose().then(function (e) { throw e; }); }).then(function (r) {
+            if (!r.ok) throw fail(r.status === 403 ? "expired" : r.status === 429 || r.status === 503 ? "busy" : "server"); return r.arrayBuffer();
           }).then(function (ab) {
             var dv = new DataView(ab), off = 0, i = 0;
             while (off + 4 <= ab.byteLength && i < b.qs.length) { var len = dv.getUint32(off); off += 4; if (len) jobs.push({ q: b.qs[i], k: k, bytes: ab.slice(off, off + len) }); off += len; i++; }
@@ -311,12 +331,13 @@
     return (window.KG_READY || Promise.resolve(null)).then(function (a) {
       A = a; if (!A || !A.user()) { acct(); draw(); return; }
       var init = function (n) { return api("GET", "/api/kg/init").catch(function (e) { /* 剛啟動的伺服器偶爾來不及回應：等一下自動再試，最多 2 次 */
-        if (e.code !== "net" || n >= 2) throw e; return new Promise(function (r) { setTimeout(r, 1500 * (n + 1)); }).then(function () { return init(n + 1); }); }); };
+        if (e.code !== "busy" || n >= 2) throw e; return new Promise(function (r) { setTimeout(r, 1500 * (n + 1)); }).then(function () { return init(n + 1); }); }); };
       return init(0).then(function (r) { /* 一次拿齊身分、各冊題數和第一個有題目的冊次的分類資料 */
         ME = r.me; VOLS = {}; shim();
         r.vols.rows.forEach(function (x) { (VOLS[x.vol] = VOLS[x.vol] || {})[x.type] = { n: x.n, a: x.a }; });
         S.grade = Math.ceil(r.vol / 2); S.term = r.vol % 2 ? 1 : 2;
         FAC = r.facets; PICK = {}; acct(); draw();
+        if (r.busy && !staff()) { var n = document.createElement("p"); n.className = "kg-msg"; n.textContent = busyText("near"); $("#acct").appendChild(n); }
       });
     }).catch(function (e) { $("#acct").innerHTML = '<span class="kg-msg">' + errText(e) + "</span>"; });
   }

@@ -49,7 +49,7 @@
   /* ---------- 分頁 ---------- */
   function tab(t) {
     ST.tab = t; document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
-    ({ stats: stats, review: review, import: importPane, bonus: bonus })[t]();
+    ({ stats: stats, review: review, import: importPane, bonus: bonus, usage: usage })[t]();
   }
 
   function stats() {
@@ -260,6 +260,52 @@
         }).catch(function (e) { say("✗ " + f.name + "：" + e.message); });
       }, Promise.resolve()).then(function () { say("完成。到「審核」分頁開始審題。"); me.disabled = false; });
     };
+  }
+
+  /* ---------- 免費額度（Cloudflare 全帳號，主站和考古共用） ---------- */
+  function usage(force) {
+    var p = $("pane"); p.innerHTML = "讀取中…";
+    api("GET", "/api/admin/kg/usage" + (force ? "?refresh=1" : "")).then(function (u) {
+      if (!u.configured) {
+        p.innerHTML = '<h3>免費額度</h3><p class="chip bad">還沒啟用（缺：' + esc((u.missing || []).join("、")) + "）</p>" +
+          "<ol><li>Cloudflare 後台 → 右上角頭像 → My Profile → API Tokens → Create Token → Create Custom Token，權限選「Account → Account Analytics → Read」，建立後複製 token。</li>" +
+          "<li>Workers → math-illustration-api → Settings → Variables and Secrets → Add：類型選 <b>Secret</b>，名稱 <code>CF_API_TOKEN</code>，值貼上 token。</li>" +
+          "<li>同一個地方再加一個 Secret：名稱 <code>CF_ACCOUNT_ID</code>，值是 Cloudflare 後台首頁右側的「Account ID」。</li></ol>" +
+          "<p>設好之後重新整理這頁就會顯示。主站老師後台的「Cloudflare 用量儀表板」也會一起啟用。</p>";
+        return;
+      }
+      var pct = function (a, b) { return a == null || !b ? 0 : Math.min(100, Math.round(a / b * 100)); };
+      var num = function (n) { return n == null ? "—" : Math.round(+n).toLocaleString(); };
+      var mb = function (b) { return b == null ? "—" : b >= 1073741824 ? (b / 1073741824).toFixed(2) + " GB" : (b / 1048576).toFixed(1) + " MB"; };
+      var meter = function (name, val, lim, fmt, note) {
+        var q = pct(val, lim), lv = q >= 80 ? "bad" : q >= 50 ? "warn" : "";
+        return '<div class="um ' + lv + '"><div class="ut"><b>' + esc(name) + "</b><span>" + (val == null ? "—" : q + "%") + '</span></div><div class="ub"><i style="width:' + Math.max(q, val > 0 ? 2 : 0) + '%"></i></div><div class="uv">' +
+          (val == null ? "讀不到" : fmt(val) + " / " + fmt(lim)) + (note ? '<br><small class="soft">' + note + "</small>" : "") + "</div></div>";
+      };
+      var L = u.limits, tw = new Date(u.asof + 288e5).toISOString().slice(11, 16);
+      p.innerHTML = "<h3>免費額度（整個 Cloudflare 帳號，主站和考古一起算）</h3>" +
+        (u.busy && u.busy.length ? '<p class="chip bad">今天有額度用到 95% 以上：一般帳號暫時不能組卷（管理員照常），台灣時間早上 8 點恢復。</p>' : "") +
+        "<p><b>每天</b>（台灣早上 8 點歸零）</p><div class=\"ugrid\">" +
+        meter("Workers 請求數", u.requests, L.reqDay, num, "開頁、組卷、下載都算；用完整個網站會停到早上 8 點") +
+        meter("資料庫讀取列數", u.rowsRead, L.rowsReadDay, num, "其中考古題庫 " + num(u.rowsReadKg) + " 列") +
+        meter("資料庫寫入列數", u.rowsWritten, L.rowsWrittenDay, num, "其中考古題庫 " + num(u.rowsWrittenKg) + " 列") +
+        "</div><p><b>每月</b>（每月 1 日歸零）</p><div class=\"ugrid\">" +
+        meter("R2 讀取（B 類）", u.r2B, L.r2B, num, "其中考古小 PDF／圖片 " + num(u.r2BKg) + " 次") +
+        meter("R2 寫入（A 類）", u.r2A, L.r2A, num, "其中考古 " + num(u.r2AKg) + " 次（編 PDF、匯入卷）") +
+        "</div><p><b>容量</b></p><div class=\"ugrid\">" +
+        meter("考古題庫資料庫", u.d1BytesKg, L.d1DbBytes, mb, "單一資料庫上限 500 MB") +
+        meter("全部資料庫", u.d1Bytes, L.d1Bytes, mb, "整個帳號上限 5 GB") +
+        meter("R2 檔案", u.r2Bytes, L.r2Bytes, mb, "其中考古 " + mb(u.r2BytesKg) + "（" + num(u.r2ObjectsKg) + " 個檔）") +
+        "</div><p class=\"soft\">資料時間：台灣 " + tw + (u.cached ? "（2 分鐘內的暫存）" : "") + "。Cloudflare 的統計會晚幾分鐘。看這頁不會用到資料庫額度。" +
+        (Object.keys(u.errors || {}).length ? "<br>有幾項讀不到：" + esc(Object.keys(u.errors).map(function (k) { return k + "：" + u.errors[k]; }).join("；")) : "") +
+        '</p><button class="pen" id="ure">重新整理</button>' +
+        "<h3 style=\"margin-top:18px\">額度用完時會怎樣</h3><ul>" +
+        "<li>用到 95%：一般帳號按「組卷」會看到「今天的免費用量快用完，先暫停組卷，台灣時間早上 8 點恢復」，管理員照常。</li>" +
+        "<li>真的用完：頁面會顯示「系統今天的免費用量已經用完，台灣時間早上 8 點會自動恢復」，不會只寫「連線失敗」。</li>" +
+        "<li>使用者自己的網路斷掉：會顯示「你的裝置現在連不上網路」，和系統用完分開說明。</li></ul>" +
+        "<p class=\"soft\">GitHub Actions（編 PDF）的分鐘數不在這裡：到 GitHub 右上角頭像 → Settings → Billing and plans 看，私人 repo 每月免費 2000 分鐘。</p>";
+      $("ure").onclick = function () { usage(true); };
+    }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
   }
 
   /* ---------- 加碼次數 ---------- */
