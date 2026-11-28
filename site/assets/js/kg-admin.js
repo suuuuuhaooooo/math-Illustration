@@ -61,7 +61,9 @@
         (!r.svc ? '<p class="chip bad">Worker 還沒設定密鑰 KG_SVC：審核通過的題目沒辦法自動編成 PDF。</p>' : "") +
         "<p>原卷 " + r.papers + " 份；已上架但還沒編好 PDF 的題目：<b>" + r.pendingFrag + "</b> 題" + (r.pendingFrag ? "（GitHub Actions「考古題編 PDF」每 6 小時自動跑一次，也可以到 Actions 手動按 Run workflow）" : "") + "</p>" +
         "<table><tr><th>冊次</th><th>待審</th><th>已上架</th><th>重複</th><th>下架</th></tr>" +
-        Object.keys(by).sort(function (a, b) { return a - b; }).map(function (v) { var x = by[v]; return "<tr><td>" + VOLN(+v) + "</td><td>" + x.draft + "</td><td>" + x.ok + "</td><td>" + x.dup + "</td><td>" + x.off + "</td></tr>"; }).join("") + "</table>";
+        Object.keys(by).sort(function (a, b) { return a - b; }).map(function (v) { var x = by[v]; return "<tr><td>" + VOLN(+v) + "</td><td>" + x.draft + "</td><td>" + x.ok + "</td><td>" + x.dup + "</td><td>" + x.off + "</td></tr>"; }).join("") + "</table>" +
+        ((r.fragFail || []).length ? '<h3 style="margin-top:18px">編 PDF 失敗的題目（' + r.fragFail.length + (r.fragFail.length >= 30 ? "＋" : "") + " 題）</h3><p>到「審核」改好題目後會自動重編；下面是 LaTeX 的錯誤訊息最後幾行。</p>" +
+          r.fragFail.map(function (x) { return '<details style="margin:6px 0"><summary><b>' + esc(x.id) + "</b>　" + esc(x.src || "") + '</summary><pre style="white-space:pre-wrap;font-size:12px;opacity:.85">' + esc(x.ferr || "") + "</pre></details>"; }).join("") : "");
     }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
   }
 
