@@ -34,7 +34,7 @@ let lib = null, fixes = {}, on = false, obs = null, failed = false;
 async function ensure() {
   if (lib || failed) return !!lib;
   try {
-    const m = await import("https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm"); lib = m.pinyin || (m.default && m.default.pinyin);
+    const m = await import("https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.1/+esm"); lib = m.pinyin || (m.default && m.default.pinyin);
     if (!lib) throw 0;
     try { const r = await fetch("assets/data/zhuyin-fix.json"); if (r.ok) fixes = await r.json(); } catch {}
   } catch { failed = true; }
