@@ -48,7 +48,7 @@
       return fetch(CFG.api + path, o).catch(function () { return diagnose().then(function (e) { throw e; }); });
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) { var e = fail(j.err || (r.status === 429 || r.status === 503 ? "busy" : "http")); e.what = j.what; throw e; } return j; });
+        if (!r.ok) { var e = fail(j.err || (r.status === 429 || r.status === 503 ? "busy" : "http")); e.what = j.what; e.max = j.max; throw e; } return j; });
     });
   }
   function errText(e) {
@@ -323,7 +323,7 @@
   function shim() {
     NB.member = NB.member || {};
     NB.member.U = A && A.user() ? { email: A.user().email, name: "", role: ME && ME.guest ? "guest" : ME && ME.role } : null;
-    NB.member.api = function (m, p, b) { return api(m, p === "/api/report" ? "/api/kg/report" : p, b); };
+    NB.member.api = function (m, p, b) { return api(m, p.indexOf("/api/report") === 0 ? p.replace("/api/report", "/api/kg/report") : p, b); };
     NB.member.logout = function () { return A ? A.signOut() : Promise.resolve(); };
   }
 

@@ -55,7 +55,7 @@ M.api=function(method,path,body){
   if(body){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
   return fetch(CFG.api+path,o)}).then(function(r){return r.json().then(function(j){
    if(!r.ok){var e=new Error(j.err||"http");e.code=j.err||"http";e.status=r.status;
-    if(e.code==="other_device"&&!M._kick){M._kick=1;M.kicked()}/* 不登出，回到首頁顯示「要改用這台嗎」 */if(j.subjects)e.subjects=j.subjects;if(j.subj)e.subj=j.subj;if(j.until!==undefined)e.until=j.until;if(j.why)e.why=j.why;if(j.cap!==undefined)e.cap=j.cap;throw e}return j},function(){var e=new Error("bad");e.code="net";throw e})},function(e){if(e.code)throw e;var x=new Error("net");x.code="net";throw x})};
+    if(e.code==="other_device"&&!M._kick){M._kick=1;M.kicked()}/* 不登出，回到首頁顯示「要改用這台嗎」 */if(j.subjects)e.subjects=j.subjects;if(j.subj)e.subj=j.subj;if(j.until!==undefined)e.until=j.until;if(j.why)e.why=j.why;if(j.cap!==undefined)e.cap=j.cap;if(j.max!==undefined)e.max=j.max;throw e}return j},function(){var e=new Error("bad");e.code="net";throw e})},function(e){if(e.code)throw e;var x=new Error("net");x.code="net";throw x})};
 
 /* 位子被別台搶走：不要登出（登出要再按一次 Google 登入很煩），
    直接回到學員專區首頁，那裡會顯示「這個帳號正在另一台裝置使用，要改用這台嗎」。 */

@@ -830,3 +830,7 @@ details.rdmd>summary::-webkit-details-marker{color:var(--soft)}
 /* 算式畫不出來時的退路：至少排得整齊，不要露出原始碼 */
 .aimath{font-family:var(--serif);letter-spacing:.02em}
 div.aimath{text-align:center;margin:.35em 0}
+.rpcap{margin:10px 0}.rpcap label{display:inline-block;margin:0}.rpcap .rpq{color:var(--ink);font-size:1.1rem;margin:0 4px;letter-spacing:.05em}.rpcap input{display:inline-block;width:5em;margin-left:4px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;text-align:center}
+.rpbox input[type=text]:not(#rp-ans){display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:7px 9px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.rpzy{border-left:3px solid var(--accent,#c96);padding-left:10px;margin:6px 0}
+.rpopts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.rpopt{display:inline-flex!important;margin:0!important;cursor:pointer}.rpopt input{position:absolute;opacity:0;pointer-events:none}.rpopt span{padding:6px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-size:1rem}.rpopt input:checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}.rpopt input:focus-visible+span{outline:2px solid var(--accent,#c96)}
+.rpzyq{display:block;margin:4px 0 2px;font-size:1.15rem;font-weight:700}.rpzyq .nowrap{white-space:nowrap;letter-spacing:.08em}
