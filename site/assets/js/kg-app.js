@@ -211,7 +211,7 @@
     /* 4. 卷面 */
     var s4 = h('<section class="sheet"><h2><span class="dr-step">4</span>卷面</h2></section>');
     s4.appendChild(h('<span class="dr-lab">版面</span>'));
-    s4.appendChild(seg([["1", "單欄（計算空間大）"], ["2", "雙欄（省紙）"]], S.layout, function (v) { S.layout = v; draw(); }, true));
+    s4.appendChild(seg([["1", "單欄（出版社題庫風格）"], ["2", "雙欄（省紙）"]], S.layout, function (v) { S.layout = v; draw(); }, true));
     s4.appendChild(h('<span class="dr-lab">要產生</span>'));
     s4.appendChild(seg([["qs", "試卷＋詳解卷"], ["q", "只要試卷"], ["s", "只要詳解卷"]], S.kinds, function (v) { S.kinds = v; draw(); }, true));
     /* 一般帳號組卷前要過「不是機器人」驗證（元件只建一次，重畫左欄時搬過來，不會重抓題目） */

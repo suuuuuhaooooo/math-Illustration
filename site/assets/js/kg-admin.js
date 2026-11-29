@@ -49,7 +49,7 @@
   /* ---------- 分頁 ---------- */
   function tab(t) {
     ST.tab = t; document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
-    ({ stats: stats, review: review, import: importPane, bonus: bonus, usage: usage, tidy: tidy })[t]();
+    ({ stats: stats, review: review, import: importPane, bonus: bonus, usage: usage, tidy: tidy, data: data })[t]();
   }
 
   function stats() {
@@ -90,6 +90,7 @@
     });
   }
   function list(id) {
+    ST.reload = function () { list(id); };
     var L = $("list"); L.innerHTML = "載入中…"; $("pgs").innerHTML = "";
     var q = "?status=" + ST.status + "&limit=100&offset=" + ST.off + (ST.vol ? "&vol=" + ST.vol : "") + (ST.paper ? "&paper=" + ST.paper : "") + (id ? "&id=" + encodeURIComponent(id) : "");
     api("GET", "/api/admin/kg/list" + q).then(function (r) {
@@ -110,6 +111,12 @@
         b.onclick = function () {
           var list = [].concat(Array.from(ST.sel)); if (!list.length) { alert("先勾選題目"); return; }
           var act = b.dataset.b, name = { approve: "通過", dup: "標為重複", off: "下架" }[act];
+          if (act === "del") {
+            if (!confirm("確定要永久刪除 " + list.length + " 題？\n刪掉就救不回來（連同小 PDF；沒有別題用到的圖也會一起刪）。只是不想讓人組到的話，用「下架」就好。")) return;
+            b.disabled = true;
+            api("POST", "/api/admin/kg/delq", { ids: list.map(function (q) { return q.id; }) }).then(function (res) { alert("已刪除 " + res.n + " 題"); ST.sel.clear(); ST.reload(); }).catch(fail).then(function () { b.disabled = false; });
+            return;
+          }
           if (!confirm("確定要把 " + list.length + " 題" + name + "？" + (act === "approve" ? "（還沒發題號的會依順序發號）" : ""))) return;
           b.disabled = true;
           api("POST", "/api/admin/kg/batch", { ids: list.map(function (q) { return q.id; }), action: act }).then(function (res) {
@@ -153,7 +160,7 @@
         '<div class="row"><button class="pen go" data-a="save">儲存</button></div></details>' +
         '<div class="row">' + (row.status !== "ok" ? '<button class="pen go" data-a="approve">' + (row.id.indexOf("tmp:") === 0 ? "通過（發題號）" : "重新上架") + "</button>" : "") +
         (row.status !== "dup" ? '<button class="pen" data-a="dup">標為重複</button>' : "") + (row.status !== "off" ? '<button class="pen warn" data-a="off">下架／不收</button>' : "") +
-        (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="pen" data-a="draft">改回待審</button>' : "") + "</div>";
+        (row.status !== "draft" && row.id.indexOf("tmp:") === 0 ? '<button class="pen" data-a="draft">改回待審</button>' : "") + '<button class="pen warn" data-a="del">永久刪除</button></div>';
       loadImgs(el);
       el.querySelectorAll("[data-a]").forEach(function (b) { b.onclick = function () { act(b.dataset.a, b); }; });
       if (el._row) bindPickLater();
@@ -191,8 +198,10 @@
       return o;
     }
     function act(a, btn) {
+      if (a === "del" && !confirm("確定要永久刪除這一題（" + row.id + "）？刪掉就救不回來。")) return;
       btn.disabled = true;
-      var p = a === "save" ? api("POST", "/api/admin/kg/save", collect()).then(function (r) { row = r.row; figs = parse(row.figs, []); opts = parse(row.options, []); render(); })
+      var p = a === "del" ? api("POST", "/api/admin/kg/delq", { ids: [row.id] }).then(function () { ST.sel.delete(row); el.remove(); if (ST.syncSel) ST.syncSel(); })
+        : a === "save" ? api("POST", "/api/admin/kg/save", collect()).then(function (r) { row = r.row; figs = parse(row.figs, []); opts = parse(row.options, []); render(); })
         : a === "approve" ? (el.querySelector("details[open]") ? api("POST", "/api/admin/kg/save", collect()) : Promise.resolve()).then(function () { return api("POST", "/api/admin/kg/approve", { id: row.id }); }).then(function (r) { row.id = r.id; row.status = "ok"; el.classList.add("done"); render(); })
         : api("POST", "/api/admin/kg/status", { id: row.id, status: a }).then(function () { row.status = a; el.classList.add("done"); render(); });
       p.catch(fail).then(function () { btn.disabled = false; });
@@ -384,7 +393,7 @@
   /* ---------- 加碼次數 ---------- */
   function bonus() {
     var p = $("pane"); p.innerHTML = "載入中…";
-    Promise.all([api("GET", "/api/admin/kg/bonus"), api("GET", "/api/admin/reports").catch(function () { return { rows: [] }; })]).then(function (r) {
+    Promise.all([api("GET", "/api/admin/kg/bonus"), api("GET", "/api/admin/kg/reports").catch(function () { return { rows: [] }; })]).then(function (r) {
       var B = r[0], R = (r[1].rows || []).slice(0, 40);
       p.innerHTML = "<h3>發加碼次數</h3><div class=\"row\"><input id=\"be\" placeholder=\"Email\" size=\"28\"><input id=\"bd\" type=\"number\" value=\"1\" style=\"width:4rem\"><input id=\"bw\" placeholder=\"原因（例：回報錯誤）\"><button class=\"btn pri\" id=\"bgo\">送出</button></div>" +
         "<h3>最近的問題回報</h3><table><tr><th>時間</th><th>帳號</th><th>內容</th><th></th></tr>" + R.map(function (x) {
@@ -395,6 +404,103 @@
       var send = function (email, d, why) { return api("POST", "/api/admin/kg/bonus", { email: email, delta: d, why: why }).then(function (r) { alert(email + " 現在有 " + r.n + " 次加碼"); bonus(); }, fail); };
       $("bgo").onclick = function () { send($("be").value.trim(), +$("bd").value, $("bw").value); };
       p.querySelectorAll("[data-e]").forEach(function (b) { b.onclick = function () { if (b.dataset.e) send(b.dataset.e, 1, "回報錯誤"); }; });
+    }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+  }
+
+  /* ---------- 資料管理：考古頁會用到的資料都可以在這裡查、刪 ---------- */
+  function data() {
+    var p = $("pane"), T = function (ts) { return new Date(ts).toLocaleString("zh-TW", { hour12: false }); };
+    var sure = function (msg) { return confirm(msg); }, hard = function (msg) { return prompt(msg + "\n\n確定的話請輸入「刪除」兩個字：") === "刪除"; };
+    var done = function (r, what) { alert(what + "：" + (r.n != null ? r.n : 0) + " 筆"); data(); };
+    p.innerHTML = "載入中…";
+    Promise.all([api("GET", "/api/admin/kg/data"), api("GET", "/api/admin/kg/papers"), api("GET", "/api/admin/kg/reports").catch(function () { return { rows: [] }; })]).then(function (r) {
+      var D = r[0], P = r[1].rows || [], R = r[2].rows || [], qn = {}; D.q.forEach(function (x) { qn[x.status] = x.n; });
+      var STN = { new: "未處理", doing: "處理中", done: "已處理" };
+      p.innerHTML =
+        '<p class="soft">這裡刪的是真的刪掉，救不回來。只想先藏起來的題目用「審核」裡的「下架」。</p>' +
+        "<h3>資料量</h3><table><tr><th>題目</th><td>待審 " + (qn.draft || 0) + "、已上架 " + (qn.ok || 0) + "、重複 " + (qn.dup || 0) + "、下架 " + (qn.off || 0) + "</td></tr>" +
+        "<tr><th>原卷</th><td>" + D.papers + " 份</td></tr><tr><th>組卷紀錄</th><td>" + D.builds + " 筆（30 天前的 " + D.builds30 + " 筆）</td></tr>" +
+        "<tr><th>每日次數</th><td>" + D.uses + " 筆（今天 " + D.usesToday + " 筆）</td></tr><tr><th>加碼</th><td>" + D.bonus + " 個帳號有剩、紀錄 " + D.blog + " 筆</td></tr>" +
+        "<tr><th>問題回報</th><td>" + R.length + " 則（考古頁送來的）</td></tr></table>" +
+
+        '<h3>原卷</h3><p class="soft">「刪草稿」只刪還沒通過的題目；「整份刪除」連同已上架的題目、原卷圖、小 PDF 全部刪掉，組卷頁就不會再出現這份卷的題目。</p>' +
+        '<table><tr><th>原卷</th><th>題數</th><th>待審</th><th></th></tr>' + P.map(function (x) {
+          return "<tr><td>" + esc(x.label || x.id) + '<div class="soft" style="font-size:.8rem">' + esc(x.id) + "</div></td><td>" + x.nq + "</td><td>" + x.nd + '</td><td><button class="pen" data-pd="' + x.id + '">刪草稿</button> <button class="pen warn" data-pa="' + x.id + '" data-l="' + esc(x.label || x.id) + '">整份刪除</button></td></tr>';
+        }).join("") + "</table>" +
+
+        '<h3>組卷紀錄</h3><div class="row"><input id="bq" placeholder="Email（空白＝全部）" size="26"><button class="pen" id="bqs">查詢</button>' +
+        '<button class="pen warn" id="bd30">刪 30 天前的</button><button class="pen warn" id="bdall">全部刪除</button></div><div id="blist"></div>' +
+
+        '<h3>每日組卷次數</h3><p class="soft">刪掉某人今天的次數＝讓他今天重新有次數可用。</p><div class="row"><input id="uq" placeholder="Email（空白＝今天全部）" size="26"><button class="pen" id="uqs">查詢</button>' +
+        '<button class="pen warn" id="uold">刪今天以前的（用不到了）</button><button class="pen warn" id="uall">全部刪除</button></div><div id="ulist"></div>' +
+
+        '<h3>加碼次數</h3><div class="row"><button class="pen warn" id="blogall">刪除全部加碼紀錄</button><span class="soft">個別帳號在下面的「加碼次數」分頁可以加減，這裡可以整個歸零。</span></div><div id="bolist"></div>' +
+
+        '<h3>問題回報</h3><div class="row"><button class="pen warn" id="rdone">刪除所有「已處理」</button></div>' +
+        "<table><tr><th>時間</th><th>帳號</th><th>內容</th><th>狀態</th><th></th></tr>" + R.map(function (x) {
+          return "<tr><td>" + T(x.ts) + "</td><td>" + esc(x.email || "") + "</td><td>" + esc(x.cat || "") + "：" + esc(String(x.msg || "").slice(0, 120)) + (x.ctx && x.ctx.qid ? '<div class="soft">題號 ' + esc(x.ctx.qid) + "</div>" : "") + (x.hasFiles ? ' <button class="pen" data-rf="' + x.id + '">看附件</button>' : "") +
+            '</td><td><select data-rs="' + x.id + '">' + Object.keys(STN).map(function (k) { return '<option value="' + k + '"' + (x.status === k ? " selected" : "") + ">" + STN[k] + "</option>"; }).join("") + '</select></td><td><button class="pen warn" data-rd="' + x.id + '">刪除</button></td></tr>';
+        }).join("") + "</table>" +
+
+        '<h3>清理沒用的檔案（R2）</h3><p class="soft">刪掉題目或原卷後留下的圖檔、舊版本的小 PDF。會一批一批掃，題目多的話要等一下。</p><div class="row"><button class="pen" id="sweep"' + (D.r2 ? "" : " disabled") + '>開始清理</button><span class="soft" id="swn"></span></div>';
+
+      p.querySelectorAll("[data-pd]").forEach(function (b) { b.onclick = function () { if (!sure("刪掉這份原卷還沒通過的草稿？已上架的題目會保留。")) return; api("POST", "/api/admin/kg/delpaper", { id: b.dataset.pd }).then(function (r) { done({ n: r.nq }, "刪掉草稿"); }, fail); }; });
+      p.querySelectorAll("[data-pa]").forEach(function (b) { b.onclick = function () { if (!hard("整份刪除「" + b.dataset.l + "」？\n所有題目（含已上架）、原卷圖、小 PDF 都會永久刪除。")) return; b.disabled = true; api("POST", "/api/admin/kg/delpaper", { id: b.dataset.pa, all: true }).then(function (r) { done({ n: r.nq }, "已刪除題目"); }, fail).then(function () { b.disabled = false; }); }; });
+
+      var builds = function (off) {
+        var em = $("bq").value.trim(), L = $("blist"); L.innerHTML = "載入中…";
+        api("GET", "/api/admin/kg/builds?off=" + (off || 0) + (em ? "&email=" + encodeURIComponent(em) : "")).then(function (x) {
+          L.innerHTML = '<p class="soft">共 ' + x.total + " 筆" + (em && x.total ? ' <button class="pen warn" id="bdem">刪除這個帳號的全部紀錄</button>' : "") + "</p><table><tr><th></th><th>時間</th><th>帳號</th><th>冊次</th><th>題數</th></tr>" + x.rows.map(function (b) {
+            return '<tr><td><input type="checkbox" class="bk" value="' + esc(b.id) + '"></td><td>' + T(b.ts) + "</td><td>" + esc(b.email) + (b.guest ? '<span class="soft">（訪客）</span>' : "") + "</td><td>" + (b.vol ? VOLN(b.vol) : "") + "</td><td>" + b.nq + "</td></tr>";
+          }).join("") + '</table><div class="row"><button class="pen warn" id="bdsel">刪除勾選的</button>' + (off ? '<button class="pen" id="bprev">上一頁</button>' : "") + (off + x.rows.length < x.total ? '<button class="pen" id="bnext">下一頁</button>' : "") + "</div>";
+          $("bdsel").onclick = function () { var ids = Array.from(L.querySelectorAll(".bk:checked")).map(function (c) { return c.value; }); if (!ids.length) { alert("先勾選"); return; } if (!sure("刪除 " + ids.length + " 筆組卷紀錄？")) return; api("POST", "/api/admin/kg/builds/del", { ids: ids }).then(function (r) { alert("已刪除 " + r.n + " 筆"); builds(off); }, fail); };
+          if ($("bdem")) $("bdem").onclick = function () { if (!sure("刪除 " + em + " 的全部組卷紀錄？")) return; api("POST", "/api/admin/kg/builds/del", { email: em }).then(function (r) { alert("已刪除 " + r.n + " 筆"); builds(0); }, fail); };
+          if ($("bprev")) $("bprev").onclick = function () { builds(Math.max(0, off - 50)); };
+          if ($("bnext")) $("bnext").onclick = function () { builds(off + 50); };
+        }, function (e) { L.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+      };
+      $("bqs").onclick = function () { builds(0); };
+      $("bd30").onclick = function () { if (sure("刪除 30 天前的組卷紀錄？")) api("POST", "/api/admin/kg/builds/del", { days: 30 }).then(function (r) { done(r, "已刪除組卷紀錄"); }, fail); };
+      $("bdall").onclick = function () { if (hard("刪除全部組卷紀錄？")) api("POST", "/api/admin/kg/builds/del", { all: true }).then(function (r) { done(r, "已刪除組卷紀錄"); }, fail); };
+
+      var uses = function () {
+        var em = $("uq").value.trim(), L = $("ulist"); L.innerHTML = "載入中…";
+        api("GET", "/api/admin/kg/uses" + (em ? "?email=" + encodeURIComponent(em) : "")).then(function (x) {
+          L.innerHTML = x.rows.length ? "<table><tr><th>帳號</th><th>日期</th><th>用了</th><th></th></tr>" + x.rows.map(function (u) {
+            return "<tr><td>" + esc(u.email) + "</td><td>" + esc(u.day) + (u.day === x.day ? '<span class="soft">（今天）</span>' : "") + "</td><td>" + u.n + ' 次</td><td><button class="pen warn" data-ue="' + esc(u.email) + '" data-ud="' + esc(u.day) + '">' + (u.day === x.day ? "歸零（今天可以再用）" : "刪除") + "</button></td></tr>";
+          }).join("") + "</table>" : '<p class="soft">沒有資料</p>';
+          L.querySelectorAll("[data-ue]").forEach(function (b) { b.onclick = function () { api("POST", "/api/admin/kg/uses/del", { email: b.dataset.ue, day: b.dataset.ud }).then(function () { uses(); }, fail); }; });
+        }, function (e) { L.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+      };
+      $("uqs").onclick = uses;
+      $("uold").onclick = function () { if (sure("刪除今天以前的每日次數？（只是計數，刪了不影響任何人）")) api("POST", "/api/admin/kg/uses/del", { old: true }).then(function (r) { done(r, "已刪除"); }, fail); };
+      $("uall").onclick = function () { if (hard("刪除全部每日次數？今天用過的人也會重新有次數。")) api("POST", "/api/admin/kg/uses/del", { all: true }).then(function (r) { done(r, "已刪除"); }, fail); };
+
+      api("GET", "/api/admin/kg/bonus").then(function (B) {
+        $("bolist").innerHTML = "<table><tr><th>帳號</th><th>剩餘</th><th></th></tr>" + B.rows.map(function (x) { return "<tr><td>" + esc(x.email) + "</td><td>" + x.n + '</td><td><button class="pen warn" data-be="' + esc(x.email) + '">歸零</button></td></tr>'; }).join("") + "</table>" +
+          "<table><tr><th>時間</th><th>帳號</th><th>加減</th><th>原因</th><th></th></tr>" + B.log.map(function (x) { return "<tr><td>" + T(x.ts) + "</td><td>" + esc(x.email) + "</td><td>" + (x.delta > 0 ? "+" : "") + x.delta + "</td><td>" + esc(x.why || "") + '</td><td><button class="pen warn" data-bl="' + x.id + '">刪除</button></td></tr>'; }).join("") + "</table>";
+        $("bolist").querySelectorAll("[data-be]").forEach(function (b) { b.onclick = function () { if (sure(b.dataset.be + " 的加碼次數歸零？")) api("POST", "/api/admin/kg/bonus/del", { email: b.dataset.be }).then(function () { data(); }, fail); }; });
+        $("bolist").querySelectorAll("[data-bl]").forEach(function (b) { b.onclick = function () { api("POST", "/api/admin/kg/bonus/del", { log: +b.dataset.bl }).then(function () { b.closest("tr").remove(); }, fail); }; });
+      }, function () {});
+      $("blogall").onclick = function () { if (hard("刪除全部加碼紀錄？（只刪紀錄，大家剩的加碼次數不變）")) api("POST", "/api/admin/kg/bonus/del", { logAll: true }).then(function (r) { done(r, "已刪除紀錄"); }, fail); };
+
+      p.querySelectorAll("[data-rs]").forEach(function (s) { s.onchange = function () { api("POST", "/api/admin/kg/report", { id: +s.dataset.rs, status: s.value }).catch(fail); }; });
+      p.querySelectorAll("[data-rd]").forEach(function (b) { b.onclick = function () { if (sure("刪除這則回報（連同附件）？")) api("POST", "/api/admin/kg/report", { id: +b.dataset.rd, delete: true }).then(function () { b.closest("tr").remove(); }, fail); }; });
+      p.querySelectorAll("[data-rf]").forEach(function (b) { b.onclick = function () { api("GET", "/api/admin/kg/report?id=" + b.dataset.rf).then(function (x) { var w = window.open("", "_blank"); if (!w) return; x.files.forEach(function (f) { var im = w.document.createElement("img"); im.src = "data:" + f.mime + ";base64," + f.data; im.style.maxWidth = "100%"; w.document.body.appendChild(im); }); }, fail); }; });
+      $("rdone").onclick = function () { if (sure("刪除所有標成「已處理」的回報？")) api("POST", "/api/admin/kg/report", { done: true }).then(function (r) { done(r, "已刪除回報"); }, fail); };
+
+      $("sweep").onclick = function () {
+        var b = this, tot = { s: 0, d: 0 }; b.disabled = true;
+        var step = function (prefix, cursor) {
+          return api("POST", "/api/admin/kg/sweep", { prefix: prefix, cursor: cursor }).then(function (x) {
+            tot.s += x.scanned; tot.d += x.deleted; $("swn").textContent = "已掃 " + tot.s + " 個檔，刪掉 " + tot.d + " 個…";
+            if (x.cursor) return step(prefix, x.cursor);
+            if (prefix === "f/") return step("src/", null);
+          });
+        };
+        step("f/", null).then(function () { $("swn").textContent = "完成：掃了 " + tot.s + " 個檔，刪掉 " + tot.d + " 個沒用的。"; }, fail).then(function () { b.disabled = false; });
+      };
+      builds(0); uses();
     }).catch(function (e) { p.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
   }
 
