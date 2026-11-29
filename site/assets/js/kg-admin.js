@@ -49,7 +49,7 @@
   /* ---------- 分頁 ---------- */
   function tab(t) {
     ST.tab = t; document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
-    ({ stats: stats, review: review, import: importPane, bonus: bonus, usage: usage })[t]();
+    ({ stats: stats, review: review, import: importPane, bonus: bonus, usage: usage, tidy: tidy })[t]();
   }
 
   function stats() {
@@ -265,6 +265,74 @@
         }).catch(function (e) { say("✗ " + f.name + "：" + e.message); });
       }, Promise.resolve()).then(function () { say("完成。到「審核」分頁開始審題。"); me.disabled = false; });
     };
+  }
+
+  /* ---------- 重複題目、匯出題目包 ---------- */
+  function tidy() {
+    var p = $("pane");
+    p.innerHTML = '<h3>重複的題目</h3><p class="soft">同一份卷、同一個題號出現兩題以上就算重複（例如同一份卷匯入過兩次）。每組選一題留下，其他會標成「重複」（不會刪掉，之後在審核的「重複」裡還找得到）。</p>' +
+      '<p><button class="pen" id="dauto">每組自動只留最新的一題</button> <small class="soft">最新的若還在待審、舊的已上架，就留舊的上架題。</small></p><div id="dlist">讀取中…</div>' +
+      '<h3 style="margin-top:22px">匯出題目包</h3><p class="soft">把一份卷目前在資料庫裡的內容（含你在後台改過的地方和圖片）匯出成題目包 .json，格式和匯入的一樣，可以備份、拿去修改後再匯入（同題號會直接更新）。</p>' +
+      '<p><select id="xpaper" style="max-width:100%"><option value="">讀取中…</option></select> <button class="pen" id="xgo">匯出</button> <span id="xmsg" class="soft"></span></p>';
+    loadDups();
+    $("dauto").onclick = function () {
+      if (!confirm("每組只留一題，其他標成「重複」？")) return;
+      api("POST", "/api/admin/kg/dups/auto", {}).then(function (x) { alert("整理了 " + x.groups + " 組，標成重複 " + x.dropped + " 題。"); loadDups(); }, function (e) { alert("失敗：" + e.code); });
+    };
+    api("GET", "/api/admin/kg/papers").then(function (r) {
+      $("xpaper").innerHTML = '<option value="">選一份卷…</option>' + r.rows.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.label || x.id) + "（" + x.nq + " 題）</option>"; }).join("");
+    });
+    $("xgo").onclick = function () { var id = $("xpaper").value; if (id) exportPaper(id); };
+  }
+  function loadDups() {
+    var box = $("dlist");
+    api("GET", "/api/admin/kg/dups").then(function (r) {
+      if (!r.groups.length) { box.innerHTML = '<p class="chip">沒有重複的題目 👍</p>'; return; }
+      var J = function (x, d) { try { return JSON.parse(x || ""); } catch (e) { return d; } };
+      var ST = { ok: "已上架", draft: "待審", off: "下架" };
+      box.innerHTML = "<p>共 " + r.total + " 組" + (r.total > r.groups.length ? "（先顯示前 " + r.groups.length + " 組）" : "") + "。</p>" +
+        r.groups.map(function (g, gi) {
+          return '<div class="kg-dup" style="border:1px dashed var(--line,#888);border-radius:10px;padding:10px;margin:10px 0"><b>' + esc(r.labels[g.paper] || g.paper) + "　第 " + esc(g.src_no) + ' 題</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:8px">' +
+            g.rows.map(function (q, i) {
+              var figs = J(q.figs, []);
+              return '<label style="display:block;border:1px solid var(--line,#888);border-radius:8px;padding:8px;cursor:pointer"><input type="radio" name="dg' + gi + '" value="' + esc(q.id) + '"' + (i === 0 ? " checked" : "") + "> 留這題　<small>" +
+                esc(ST[q.status] || q.status) + "・" + esc(q.id) + "・" + new Date(q.created).toLocaleString("zh-TW") + (q.edited ? "・後台改過" : "") + "</small>" +
+                '<div class="kq-prev" data-tex="' + esc(q.stem) + '" style="margin:6px 0"></div><div><small>答案：' + esc(q.answer) + "</small></div>" +
+                figs.map(function (k) { return '<img data-key="' + esc(k) + '" style="max-width:100%;max-height:140px;display:block;margin-top:4px">'; }).join("") + "</label>";
+            }).join("") + '</div><button class="pen dkeep" data-g="' + gi + '" style="margin-top:8px">這組照選的處理</button></div>';
+        }).join("");
+      box.querySelectorAll("img[data-key]").forEach(function (im) { img(im.getAttribute("data-key")).then(function (u) { im.src = u; }, function () {}); });
+      box.querySelectorAll(".kq-prev").forEach(function (d) { d.textContent = d.getAttribute("data-tex").replace(/\\\\/g, " ").replace(/\\fig\{\d+\}\{\d+\}/g, "［圖］").replace(/\\blank/g, "（　）"); });
+      box.querySelectorAll(".dkeep").forEach(function (b) {
+        b.onclick = function () {
+          var g = r.groups[+b.getAttribute("data-g")], keep = (box.querySelector('input[name="dg' + b.getAttribute("data-g") + '"]:checked') || {}).value;
+          var drop = g.rows.map(function (q) { return q.id; }).filter(function (id) { return id !== keep; });
+          api("POST", "/api/admin/kg/batch", { ids: drop, action: "dup" }).then(function () { loadDups(); }, function (e) { alert("失敗：" + e.code); });
+        };
+      });
+    }, function (e) { box.innerHTML = '<p class="chip bad">讀取失敗：' + esc(e.code) + "</p>"; });
+  }
+  /* 匯出：先拿題目，再把用到的圖一張張下載轉成 base64，打包成和匯入一樣的題目包 */
+  function exportPaper(id) {
+    var msg = $("xmsg"); msg.textContent = "讀取題目…";
+    api("GET", "/api/admin/kg/export?paper=" + encodeURIComponent(id)).then(function (x) {
+      var keys = [], name = function (k) { return String(k).split("/").pop(); };
+      x.pages.concat.apply(x.pages, x.questions.map(function (q) { return q.figs; })).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+      var files = {}, done = 0;
+      var b64 = function (blob) { return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok(String(fr.result).split(",")[1]); }; fr.readAsDataURL(blob); }); };
+      var next = function (i) {
+        if (i >= keys.length) return Promise.resolve();
+        msg.textContent = "下載圖片 " + (i + 1) + " / " + keys.length + "…";
+        return call("GET", "/api/kgbin/file?key=" + encodeURIComponent(keys[i])).then(function (r) { return r.ok ? r.blob().then(b64).then(function (s) { files[name(keys[i])] = s; }) : null; }).then(function () { return next(i + 1); });
+      };
+      return next(0).then(function () {
+        var pack = { v: 1, papers: [{ paper: x.paper, label: x.label, pages: x.pages.map(name), files: files,
+          questions: x.questions.map(function (q) { var o = Object.assign({}, q); o.figs = q.figs.map(name); delete o.id; delete o.status; return o; }) }] };
+        var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: "application/json" }));
+        a.download = "題目包_" + (x.label || id).replace(/[\\/:*?"<>|\s]+/g, "_") + ".json"; document.body.appendChild(a); a.click(); a.remove();
+        msg.textContent = "已匯出 " + x.questions.length + " 題、" + Object.keys(files).length + " 張圖。";
+      });
+    }).catch(function (e) { msg.textContent = "匯出失敗：" + (e.code || e.message); });
   }
 
   /* ---------- 免費額度（Cloudflare 全帳號，主站和考古共用） ---------- */
