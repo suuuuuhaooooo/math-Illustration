@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var NB = window.NB, h = NB.h, CFG = window.NB_CONFIG || {}, root = document.body.getAttribute("data-root") || "./";
+  var CAPBOX = null, CAP = null;
   var esc = KGU.esc, A = null, ME = null, VOLS = {}, FAC = null, PICK = {}, PICKN = 0;
   var CN = "一二三四五六七八九十", DIFFS = ["易", "中", "難"];
   var TYPES = { choice: "單選", multi: "複選", tf: "是非", fill: "填充", calc: "計算", word: "應用", draw: "作圖", match: "連連看" };
@@ -23,6 +24,8 @@
     auth: "登入狀態失效了，請重新整理頁面；還是不行就從右上角選單登出再登入。", no_token: "請先登入。", bad_token: "登入狀態失效了，請重新整理頁面再試。",
     rate_limited: "操作太頻繁了，請等一分鐘再試。",
     server: "伺服器出了點問題（已自動記錄），請稍後再試；一直發生請按右下角「回報問題」。",
+    captcha: "驗證題答錯了（或放太久過期），已換一題，請再作答一次。這次沒有用掉組卷次數。",
+    captcha_ts: "Cloudflare 的「我不是機器人」驗證沒有通過或已過期，請再驗證一次。這次沒有用掉組卷次數。",
     bad_plan: "請至少選一個大題，總題數不超過 80 題。", expired: "下載連結過期了，請重新組卷。", forbidden: "這個功能只開放給老師。"
   };
   var vol = function () { return (S.grade - 1) * 2 + S.term; };
@@ -211,6 +214,11 @@
     s4.appendChild(seg([["1", "單欄（出版社題庫風格）"], ["2", "雙欄（省紙）"]], S.layout, function (v) { S.layout = v; draw(); }, true));
     s4.appendChild(h('<span class="dr-lab">要產生</span>'));
     s4.appendChild(seg([["qs", "試卷＋詳解卷"], ["q", "只要試卷"], ["s", "只要詳解卷"]], S.kinds, function (v) { S.kinds = v; draw(); }, true));
+    /* 一般帳號組卷前要過「不是機器人」驗證（元件只建一次，重畫左欄時搬過來，不會重抓題目） */
+    if (ME && ME.human && window.NB && NB.captcha) {
+      if (!CAPBOX) { CAPBOX = h('<div class="kgcap"></div>'); CAP = NB.captcha.mount(CAPBOX, function () { return api("GET", "/api/kg/challenge"); }); }
+      s4.appendChild(CAPBOX);
+    }
     var bt = h('<div class="dr-btns"><button type="button" class="pen go">組卷</button></div>'); bt.firstChild.onclick = go;
     s4.appendChild(bt);
     s4.appendChild(h('<p class="dr-note">每按一次「組卷」用掉今天 1 次。卷上會印你的帳號與卷號浮水印。列印時請選 A4、縮放 100%。</p>'));
@@ -264,11 +272,13 @@
     }).filter(function (x) { return x.n > 0; });
     var say = function (t) { main.innerHTML = '<section class="sheet kg-res">' + t + "</section>"; };
     if (!plan.length) { say('<div class="kg-msg">' + ERR.bad_plan + "</div>"); return; }
+    if (CAP && ME && ME.human) { var cm = CAP.check(); if (cm) { say('<div class="kg-msg">' + esc(cm) + "</div>"); if (CAPBOX.scrollIntoView) CAPBOX.scrollIntoView({ block: "center", behavior: "smooth" }); return; } }
     var btn = side.querySelector(".dr-btns .pen.go"); btn.disabled = true; lastRes = null; say('<p class="meta">挑題中…</p>');
     var f = { units: S.units, contents: S.contents, ktypes: S.ktypes }; if (S.diffOn) f.diff = S.diff;
     var B;
-    api("POST", "/api/kg/build", { vol: vol(), f: f, secs: plan.map(function (x) { return x.ids ? { types: x.g.types, ids: x.ids } : { types: x.g.types, n: x.n }; }) }).then(function (b) {
-      B = b; ME.left = b.left; acct();
+    var capd = CAP && ME && ME.human ? CAP.data() : undefined;
+    api("POST", "/api/kg/build", { vol: vol(), f: f, captcha: capd, secs: plan.map(function (x) { return x.ids ? { types: x.g.types, ids: x.ids } : { types: x.g.types, n: x.n }; }) }).then(function (b) {
+      B = b; ME.left = b.left; acct(); if (capd) CAP.after();
       var secs = plan.map(function (x, i) {
         var qs = b.qs.filter(function (q) { return q.sec === i; }), units = qs.reduce(function (a, q) { return a + (x.g.per === "a" ? q.na : 1); }, 0);
         return { title: x.g.title, per: x.g.per, pts: x.g.pts, units: units };
@@ -305,7 +315,7 @@
             '<iframe title="預覽" src="' + (res.q || res.s) + '"></iframe>');
         });
       });
-    }).catch(function (e) { say('<div class="kg-msg">' + errText(e) + "</div>"); }).then(function () { btn.disabled = false; });
+    }).catch(function (e) { if (capd && !B) CAP.after(e.code); say('<div class="kg-msg">' + errText(e) + "</div>"); }).then(function () { btn.disabled = false; });
   }
   function run(list, n, fn) {
     var i = 0; function next() { if (i >= list.length) return Promise.resolve(); var it = list[i++]; return fn(it).then(next); }

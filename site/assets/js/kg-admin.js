@@ -287,7 +287,7 @@
   function loadDups() {
     var box = $("dlist");
     api("GET", "/api/admin/kg/dups").then(function (r) {
-      if (!r.groups.length) { box.innerHTML = '<p class="chip">沒有重複的題目 👍</p>'; return; }
+      if (!r.groups.length) { box.innerHTML = '<p class="chip">沒有重複的題目</p>'; return; }
       var J = function (x, d) { try { return JSON.parse(x || ""); } catch (e) { return d; } };
       var ST = { ok: "已上架", draft: "待審", off: "下架" };
       box.innerHTML = "<p>共 " + r.total + " 組" + (r.total > r.groups.length ? "（先顯示前 " + r.groups.length + " 組）" : "") + "。</p>" +
