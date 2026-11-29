@@ -46,7 +46,7 @@
     $("rp-x").onclick = close; $("rp-msg").focus();
     /* 選「注音標錯」時多兩格：哪個字、應該唸什麼，送出時併進內容，管理員一眼就知道要改哪裡 */
     $("rp-cat").onchange = function () { $("rp-zy").hidden = this.value !== "注音標錯（破音字）"; };
-    /* 不是機器人驗證：Turnstile（有設定時）或一題算術；防止回報被灌爆 */
+    /* 不是機器人驗證：一題隨機題型（注音、算術、找規律…，難度看後台 CAPTCHA_LEVEL）＋ Turnstile（有設定時）；防止回報被灌爆 */
     var cap = { mode: "" }, tsId = null;
     /* 兩層：注音題或算術題（一定有）＋Cloudflare Turnstile（後台有設定才出現）。換一題只換上面那題，Turnstile 不用重做 */
     var tsTok = "";
@@ -57,11 +57,11 @@
         if (!$("rp-capq")) box2.innerHTML = '<div id="rp-capq"></div><div id="rp-ts" style="margin-top:8px"></div>';
         var qb = $("rp-capq");
         if (c.mode === "pick") {
-          qb.innerHTML = '<div class="meta">我不是機器人，請選一選：</div><div class="rpq rpzyq">' + esc(c.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
+          qb.innerHTML = '<div class="meta">我不是機器人，' + esc(c.lead || "請選一選：") + '</div><div class="rpq rpzyq">' + esc(c.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
             c.opts.map(function (o) { return '<label class="rpopt"><input type="radio" name="rp-pick" value="' + esc(o) + '"><span>' + esc(o) + "</span></label>"; }).join("") +
             '</div><button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
         } else {
-          qb.innerHTML = '<label>我不是機器人，請算算看：<b class="rpq">' + esc(c.q) + '</b> <input id="rp-ans" type="text" inputmode="numeric" maxlength="3" autocomplete="off" style="width:5em"></label> <button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
+          qb.innerHTML = '<label>我不是機器人，' + esc(c.lead || "請算算看：") + '<b class="rpq">' + esc(c.q) + '</b> <input id="rp-ans" type="text" inputmode="numeric" maxlength="4" autocomplete="off" style="width:5em"></label> <button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
         }
         $("rp-new").onclick = loadCap;
         if (c.site && tsId == null) {
@@ -90,8 +90,8 @@
       if (msg.length < 5) return say("請至少寫幾個字說明問題。", 0);
       if (!M || !M.api) return say("請先登入再回報。", 0);
       if (cap.site && !tsTok) return say("請先完成下面 Cloudflare 的「我不是機器人」驗證。", 0);
-      if (cap.mode === "math" && !String(($("rp-ans") || {}).value || "").trim()) return say("請先回答上面的算術題。", 0);
-      if (cap.mode === "pick" && !picked()) return say("請先在上面選出注音對應的詞。", 0);
+      if (cap.mode === "math" && !String(($("rp-ans") || {}).value || "").trim()) return say("請先回答上面的驗證題。", 0);
+      if (cap.mode === "pick" && !picked()) return say("請先回答上面的驗證題。", 0);
       busy = true; $("rp-send").disabled = true; say("送出中…", 1);
       M.api("POST", "/api/report", { cat: $("rp-cat").value, msg: msg, qid: $("rp-qid").value.trim(), files: files, captcha: capData(), ctx: { page: (FROM ? "見微理畫 " + FROM + "（經由 " : "") + location.pathname.split("/").pop() + location.hash + (FROM ? "）" : ""), ua: navigator.userAgent, screen: innerWidth + "x" + innerHeight, errs: errs } }).then(function (r) {
         box.innerHTML = '<h3>已送出</h3><p>謝謝你的回報（編號 ' + esc(r.id) + '）。老師看到後會處理。</p><div class="ctl"><button class="pen go" id="rp-ok">關閉</button></div>'; box.querySelector("#rp-ok").onclick = close;
@@ -99,7 +99,7 @@
         busy = false; $("rp-send").disabled = false;
         var T = {
           captcha_ts: "Cloudflare 的「我不是機器人」驗證沒有通過或已過期，請再驗證一次。",
-          captcha: cap.mode === "pick" ? "選錯了（或放太久過期），已換一題，請再選一次。" : "算術題答錯了（或放太久過期），已換一題，請再算一次。",
+          captcha: "驗證題答錯了（或放太久過期），已換一題，請再試一次。",
           rate_limited: "今天已經回報 " + ((e.extra && e.extra.max) || (e.max) || 5) + " 次了，明天再試，或直接告訴管理員。",
           too_fast: "送得太快了，請等一分鐘再送下一則。", dup_report: "這則內容今天已經送過了，管理員會處理，不用重複送。",
           reports_full: "今天全站的回報已經達到上限，暫停收件，明天再試。", files_full: "今天全站的截圖附件已經達到上限，請先不要附圖再送一次。",

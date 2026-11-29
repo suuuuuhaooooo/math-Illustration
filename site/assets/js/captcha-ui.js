@@ -1,5 +1,5 @@
 /* 「不是機器人」驗證的小元件（組卷用；回報視窗另有一份同樣的畫法）。
-   兩層：注音題或算術題（一定有）＋ Cloudflare Turnstile（後台有設定才出現）。
+   兩層：一題隨機題型（一定有，難度看後台 CAPTCHA_LEVEL）＋ Cloudflare Turnstile（後台有設定才出現）。
    用法：var c = NB.captcha.mount(容器, function () { return api("GET", "/api/kg/challenge"); });
          c.check() → 還沒作答時回傳提示文字；c.data() → 送給伺服器的 captcha；c.reload() → 換新題目 */
 (function () {
@@ -15,11 +15,11 @@
       return fetchQ().then(function (c) {
         cap = c || {};
         if (cap.mode === "pick") {
-          qb.innerHTML = '<div class="meta">防止機器人，請選一選：</div><div class="rpq rpzyq">' + esc(cap.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
+          qb.innerHTML = '<div class="meta">防止機器人，' + esc(cap.lead || "請選一選：") + '</div><div class="rpq rpzyq">' + esc(cap.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
             cap.opts.map(function (o) { return '<label class="rpopt"><input type="radio" name="kgcap' + n + '" value="' + esc(o) + '"><span>' + esc(o) + "</span></label>"; }).join("") +
             '</div><button type="button" class="pen kgcap-new" style="font-size:.85em">換一題</button>';
         } else {
-          qb.innerHTML = '<label class="meta">防止機器人，請算算看：<b class="rpq">' + esc(cap.q) + '</b> <input class="kgcap-ans" type="text" inputmode="numeric" maxlength="3" autocomplete="off"></label> <button type="button" class="pen kgcap-new" style="font-size:.85em">換一題</button>';
+          qb.innerHTML = '<label class="meta">防止機器人，' + esc(cap.lead || "請算算看：") + '<b class="rpq">' + esc(cap.q) + '</b> <input class="kgcap-ans" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label> <button type="button" class="pen kgcap-new" style="font-size:.85em">換一題</button>';
         }
         qb.querySelector(".kgcap-new").onclick = function () { load(); };
         if (cap.site && tsId == null) {
@@ -32,8 +32,8 @@
     return {
       check: function () {
         if (!cap.t) return "驗證還沒載入好，請稍等一下。";
-        if (cap.mode === "pick" && !picked()) return "請先在下面選出注音對應的詞。";
-        if (cap.mode !== "pick" && !ans()) return "請先回答下面的算術題。";
+        if (cap.mode === "pick" && !picked()) return "請先回答下面的驗證題。";
+        if (cap.mode !== "pick" && !ans()) return "請先回答下面的驗證題。";
         if (cap.site && !tsTok) return "請先完成下面 Cloudflare 的「我不是機器人」驗證。";
         return "";
       },
