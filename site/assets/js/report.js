@@ -57,11 +57,11 @@
         if (!$("rp-capq")) box2.innerHTML = '<div id="rp-capq"></div><div id="rp-ts" style="margin-top:8px"></div>';
         var qb = $("rp-capq");
         if (c.mode === "pick") {
-          qb.innerHTML = '<div class="meta">防止機器人灌爆，請選一選：</div><div class="rpq rpzyq">' + esc(c.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
+          qb.innerHTML = '<div class="meta">我不是機器人，請選一選：</div><div class="rpq rpzyq">' + esc(c.q).replace(/「(.+?)」/, '「<span class="nowrap">$1</span>」') + '</div><div class="rpopts">' +
             c.opts.map(function (o) { return '<label class="rpopt"><input type="radio" name="rp-pick" value="' + esc(o) + '"><span>' + esc(o) + "</span></label>"; }).join("") +
             '</div><button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
         } else {
-          qb.innerHTML = '<label>防止機器人灌爆，請算算看：<b class="rpq">' + esc(c.q) + '</b> <input id="rp-ans" type="text" inputmode="numeric" maxlength="3" autocomplete="off" style="width:5em"></label> <button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
+          qb.innerHTML = '<label>我不是機器人，請算算看：<b class="rpq">' + esc(c.q) + '</b> <input id="rp-ans" type="text" inputmode="numeric" maxlength="3" autocomplete="off" style="width:5em"></label> <button type="button" class="pen" id="rp-new" style="font-size:.85em">換一題</button>';
         }
         $("rp-new").onclick = loadCap;
         if (c.site && tsId == null) {
